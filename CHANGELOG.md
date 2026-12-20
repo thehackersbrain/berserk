@@ -4,7 +4,7 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
-## Unreleased
+## v0.2.6 (unreleased)
 
 ### ✨ Features
 
