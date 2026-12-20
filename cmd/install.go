@@ -65,11 +65,26 @@ var installCmd = &cobra.Command{
 			}
 			items = toItems(tools)
 		case len(installCategories) > 0:
-			tools := reg.ToolsForCategories(installCategories)
-			if len(tools) == 0 {
-				return fmt.Errorf("no tools found in category/categories: %s", strings.Join(installCategories, ", "))
+			cats := normalizeCategories(installCategories)
+			if len(cats) == 0 {
+				return fmt.Errorf("--category needs at least one category name")
 			}
-			items = toItems(tools)
+			if unknown := reg.UnknownCategories(cats); len(unknown) > 0 {
+				return fmt.Errorf("unknown category/categories: %s — see `berserk list -c`", strings.Join(unknown, ", "))
+			}
+			var empty []string
+			for _, c := range cats {
+				if len(reg.ToolsForCategories([]string{c})) == 0 {
+					empty = append(empty, c)
+				}
+			}
+			if len(empty) == len(cats) {
+				return fmt.Errorf("no installable tools in category/categories: %s (a category may only tag Docker containers — see `berserk search --category <name>`)", strings.Join(empty, ", "))
+			}
+			if len(empty) > 0 {
+				printInfo("No tools in category/categories: %s", strings.Join(empty, ", "))
+			}
+			items = toItems(reg.ToolsForCategories(cats))
 		case len(args) > 0:
 			items, err = resolveInstallArgs(args, reg, d)
 			if err != nil {
@@ -290,6 +305,18 @@ func toolFitsDistro(t registry.Tool, d distro.Distro) bool {
 	default:
 		return false
 	}
+}
+
+// normalizeCategories trims each --category value and drops empty ones:
+// pflag splits "web, recon" into "web" and " recon".
+func normalizeCategories(in []string) []string {
+	var out []string
+	for _, c := range in {
+		if c = strings.TrimSpace(c); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func init() {

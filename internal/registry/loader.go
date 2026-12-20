@@ -543,21 +543,47 @@ func (r *Registry) CategoryToolCount(name string) int {
 	return n
 }
 
-// ToolsForCategories returns all tools that belong to any of the given categories.
-func (r *Registry) ToolsForCategories(categories []string) []Tool {
-	if len(categories) == 0 {
+// UnknownCategories returns the names in categories that match no declared
+// category (case-insensitive, surrounding whitespace ignored). Empty names
+// are skipped. When the registry declares no categories at all, every name
+// is accepted, matching the tool validation in LoadDir.
+func (r *Registry) UnknownCategories(categories []string) []string {
+	if len(r.Categories) == 0 {
 		return nil
 	}
+	declared := make(map[string]bool, len(r.Categories))
+	for _, c := range r.Categories {
+		declared[strings.ToLower(c.Name)] = true
+	}
+	var unknown []string
+	for _, c := range categories {
+		c = strings.TrimSpace(c)
+		if c != "" && !declared[strings.ToLower(c)] {
+			unknown = append(unknown, c)
+		}
+	}
+	return unknown
+}
+
+// ToolsForCategories returns all tools that belong to any of the given
+// categories, in catalog order. Names match case-insensitively and ignore
+// surrounding whitespace, like the category filter of SearchWith.
+func (r *Registry) ToolsForCategories(categories []string) []Tool {
 	want := make(map[string]bool, len(categories))
 	for _, c := range categories {
-		want[c] = true
+		if c = strings.ToLower(strings.TrimSpace(c)); c != "" {
+			want[c] = true
+		}
+	}
+	if len(want) == 0 {
+		return nil
 	}
 
 	seen := map[string]bool{}
 	var out []Tool
 	for _, t := range r.Tools {
 		for _, cat := range t.Category {
-			if want[cat] && !seen[t.Name] {
+			if want[strings.ToLower(cat)] && !seen[t.Name] {
 				seen[t.Name] = true
 				out = append(out, t)
 				break
@@ -628,6 +654,7 @@ func (r *Registry) SearchWith(opts SearchOpts) []Tool {
 // matchesFacet returns true if either no filter is set or any value in the
 // haystack equals the (lower-cased) filter value.
 func matchesFacet(haystack []string, filter string) bool {
+	filter = strings.TrimSpace(filter)
 	if filter == "" {
 		return true
 	}

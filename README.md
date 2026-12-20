@@ -55,7 +55,21 @@ sudo apt install golang-go cargo pipx gem ruby-dev make openssl libssl-dev -y
 
 Every `*.yaml`/`*.yml` under `packages/` is merged at load time, so you can split
 however the maintainer prefers. The `containers/` subdirectory is read separately
-by the `run` and `list -d` commands and is not part of the tool registry.
+by the `run`, `search` and `list -d` commands and is not part of the tool registry.
+Each file is a flat list of containers:
+
+```yaml
+- name: kali-cli
+  description: Official Kali Linux container with full toolset
+  category: [linux-cli]          # should reference categories.yaml (warned if not)
+  command: docker pull kalilinux/kali-rolling
+  run: docker run -it --rm kalilinux/kali-rolling /bin/bash
+  runtime_comments: []
+```
+
+Container names must be unique across all files. The older group-based format
+(entries with nested `containers:`/`categories:`) is rejected; run `berserk sync`
+to get the current catalog.
 
 - configs [repo](https://github.com/berserkarch/berserk-repo)
 
@@ -96,6 +110,7 @@ berserk sync                   # fetch the latest curated tools catalog
 berserk list                   # browse the curated tools
 berserk list -d                # browse the Docker container catalog
 berserk install --profile ad-attacks
+berserk install -c recon,web   # every tool tagged recon or web
 berserk install nuclei httpx ffuf
 berserk update                 # update everything via every backend
 berserk install nxc            # aliases supported (nxc → netexec)
@@ -112,7 +127,7 @@ berserk --docker-clean                     # nuke all containers/images + ~/bers
 ```
 berserk install [tool...]            install tools by name
 berserk install --profile <name>     install all tools in a profile
-berserk install --category <cat...>  install all tools in one or more categories
+berserk install -c <cat>[,<cat>...]  install all tools in one or more categories (--category)
 berserk install --all                install everything
 berserk install --dry-run ...        preview without installing
 berserk update [tool...]             update specific tools
@@ -121,7 +136,7 @@ berserk update                       fire all backend updaters in parallel
 berserk remove <tool>                remove a tool
 berserk list [-p] [-c] [-d]          list tools, profiles (-p), categories (-c), or Docker containers (-d)
 berserk search [query] [filters]     ranked search across name/alias/category/desc + Docker containers by name
-                  [-c CAT]             filter tools AND Docker containers by category
+                  [-c CAT]             filter tools and Docker containers by category (exact, case-insensitive)
                   [-b INSTALLER]       filter by installer
                   [-p PROFILE]         search within a profile
                   [-i]                 only show installed tools

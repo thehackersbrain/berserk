@@ -1,0 +1,98 @@
+# Changelog
+
+**Repository:** [berserk](git@github.com:thehackersbrain/berserk.git)
+**Generated:** 2026-12-19 23:46:44
+**Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
+
+## Unreleased
+
+### ✨ Features
+
+- `berserk list -c` shows a CONTAINERS column next to TOOLS, so categories used only by containers no longer look empty.
+
+### 🐛 Bug Fixes
+
+- `install --category` matches names case-insensitively and trims spaces, so `-c "Web, recon"` installs both. Unknown categories are an error instead of being skipped, and a category used only by containers says so.
+- `list -d` no longer needs the tool registry to load; a broken `packages/*.yaml` doesn't hide the container catalog.
+- A container with a category missing from `categories.yaml` is now a warning in `run`, `search` and `list -d`, instead of hiding the whole catalog (`search`) or aborting (`list -d`).
+- `search --category` matches container categories exactly (case-insensitive), like tools: `-c web` no longer returns `webapp` containers.
+- `berserk run` prefers a case-insensitive exact name match, so `run chrome` picks `Chrome` instead of reporting it as ambiguous with `Chromium`.
+- Container catalogs in the pre-0.2.0 group format are rejected with a hint to run `berserk sync`, instead of loading as empty containers. Duplicate and nameless container entries are rejected too.
+
+### 📝 Documentation
+
+- README covers `install --category` and the flat container format; `search --help` and `list -d` help no longer describe container groups.
+
+## By Tags
+
+### 🚀 Major Changes
+
+- **Added things in .gitignore** ([3387eb6](git@github.com:thehackersbrain/berserk/commit/3387eb607a6b4bae0873d6a81b3c142eea2e7c1d)) - *Gaurav Raj* `2026-05-11 02:50`
+- **Fixed some errors** ([e475590](git@github.com:thehackersbrain/berserk/commit/e4755907f0bbf31e2fd3c9ef4cbefa1a223d076c)) - *Gaurav Raj* `2026-05-10 15:31`
+- **Added some files** ([e2002df](git@github.com:thehackersbrain/berserk/commit/e2002dfee31ae374abaa58aa4f157f2bf9793973)) - *Gaurav Raj* `2026-05-10 10:35`
+- **Splitted tools repo from package** ([07894e3](git@github.com:thehackersbrain/berserk/commit/07894e3ec05cdaa49d650dd28c98b6ebb550534c)) - *Gaurav Raj* `2026-05-10 06:08`
+
+### ✨ Features
+
+- **Added option to install tools via category** ([426bfda](git@github.com:thehackersbrain/berserk/commit/426bfdae2831ceb03d4faf8e3a74cd6818c4c2b0)) - *Gaurav Raj* `2026-05-13 14:20`
+- **Added new todos** ([77ce150](git@github.com:thehackersbrain/berserk/commit/77ce1505190cda1f3e89613a479afab47fc1267f)) - *Gaurav Raj* `2026-05-13 12:52`
+- **Added new todos** ([2a2d48c](git@github.com:thehackersbrain/berserk/commit/2a2d48c60a93958c379677f995aece15c174246f)) - *Gaurav Raj* `2026-05-13 12:51`
+- **Added new todos** ([7402136](git@github.com:thehackersbrain/berserk/commit/74021367fb06e47b6e4ef505f7d6e2589f5cc751)) - *Gaurav Raj* `2026-05-13 04:31`
+- **Added new todos** ([abedb7c](git@github.com:thehackersbrain/berserk/commit/abedb7ce5eafbd0dce7713e44cce4016a7bed762)) - *Gaurav Raj* `2026-05-13 04:30`
+- **Added docker containers x2** ([619f67d](git@github.com:thehackersbrain/berserk/commit/619f67d46e7fdb7d5037722dea3bb8562e8c79bc)) - *Gaurav Raj* `2026-05-11 06:27`
+- **Added things in .gitignore** ([809061c](git@github.com:thehackersbrain/berserk/commit/809061cc6b2adebc524447ec163ecd95b4883ff3)) - *Gaurav Raj* `2026-05-11 01:56`
+- **Added some things** ([71a6430](git@github.com:thehackersbrain/berserk/commit/71a64307d42b2b89b3fb8bad435c8d68d7724c84)) - *Gaurav Raj* `2026-05-11 01:15`
+- **Added deps for kali** ([06f8114](git@github.com:thehackersbrain/berserk/commit/06f81145a4f5cc9c557b5657df37dfcd3aae9a2c)) - *Gaurav Raj* `2026-05-10 14:06`
+- **Added option to update tools based on backends** ([22c90fb](git@github.com:thehackersbrain/berserk/commit/22c90fb09890e818246b66c8188d980a2b372fb2)) - *Gaurav Raj* `2026-05-10 13:47`
+- **Added some files** ([ea064b8](git@github.com:thehackersbrain/berserk/commit/ea064b81a47981a790effe1faf787b71c42c672c)) - *Gaurav Raj* `2026-05-10 11:07`
+- **Added checks for doctor subcommand** ([78299f4](git@github.com:thehackersbrain/berserk/commit/78299f4fa2033c9db4e0fcf672210fa98d5d68bb)) - *Gaurav Raj* `2026-05-10 09:48`
+- **Added sync command** ([d87dcba](git@github.com:thehackersbrain/berserk/commit/d87dcba7a63354b58c68291189cfa6baa0519dfb)) - *Gaurav Raj* `2026-05-10 06:25`
+
+### 🐛 Bug Fixes
+
+- **Fixed bugs** ([b76d4f0](git@github.com:thehackersbrain/berserk/commit/b76d4f07dbee7d90f68ed7d3796cd80329487cdf)) - *Gaurav Raj* `2026-05-11 23:37`
+- **Fixed search not working x5** ([9d1f61f](git@github.com:thehackersbrain/berserk/commit/9d1f61f9af4555a64368147905706246652a96f8)) - *Gaurav Raj* `2026-05-11 07:33`
+- **Fixed search not working x4** ([9fc5d7b](git@github.com:thehackersbrain/berserk/commit/9fc5d7b4362023ebd26107453b810c3315fa7e12)) - *Gaurav Raj* `2026-05-11 07:13`
+- **Fixed search not working x4** ([13a5219](git@github.com:thehackersbrain/berserk/commit/13a521994b2d5c348741d19a2687764e2fbd60e9)) - *Gaurav Raj* `2026-05-11 07:01`
+- **Fixed search not working x3** ([ecb2020](git@github.com:thehackersbrain/berserk/commit/ecb202079a6d600a30b7d5b8acffb6bc3895292a)) - *Gaurav Raj* `2026-05-11 06:53`
+- **Fixed search not working x2** ([3b5f73e](git@github.com:thehackersbrain/berserk/commit/3b5f73eb392ce1df80c94f1a8b7ca9ac7372949f)) - *Gaurav Raj* `2026-05-11 06:43`
+- **Fixed search not working** ([1f23edf](git@github.com:thehackersbrain/berserk/commit/1f23edf456af41a18ac3398a4be063a40e77c5e9)) - *Gaurav Raj* `2026-05-11 06:35`
+- **Fixed various bugs** ([cfa8e56](git@github.com:thehackersbrain/berserk/commit/cfa8e5697b8e370c66823f54325e40f69677a543)) - *Gaurav Raj* `2026-05-11 01:49`
+- **Fixed some errors x3** ([2989f77](git@github.com:thehackersbrain/berserk/commit/2989f77382310acac875e9838987c4e9b05c176c)) - *Gaurav Raj* `2026-05-10 16:01`
+- **Fixed some errors x2** ([688c44e](git@github.com:thehackersbrain/berserk/commit/688c44eb85f6faf82caf3e4356b511db83348f14)) - *Gaurav Raj* `2026-05-10 15:48`
+- **Fixed self-update thing** ([6f837d3](git@github.com:thehackersbrain/berserk/commit/6f837d311a133bb0ac541f73c56a307d7f8a2ff8)) - *Gaurav Raj* `2026-05-10 10:00`
+- **Fixed working with sudo** ([cfcb7e4](git@github.com:thehackersbrain/berserk/commit/cfcb7e4983c4ff9fbd8e0ff7b36d9852b7830ecd)) - *Gaurav Raj* `2026-05-10 07:49`
+
+### 📖 Documentation
+
+- **Updated README** ([1d43e1f](git@github.com:thehackersbrain/berserk/commit/1d43e1f31e519448287ba81e36ba75bcf5e0a0c8)) - *Gaurav Raj* `2026-05-10 16:38`
+- **Updated README** ([92874d7](git@github.com:thehackersbrain/berserk/commit/92874d75a6f518b0ff5069650a94d12d06e46996)) - *Gaurav Raj* `2026-05-10 11:39`
+- **Updated README** ([0c4323f](git@github.com:thehackersbrain/berserk/commit/0c4323f4a451d63af1b7357056d6bcb2f4e5a26c)) - *Gaurav Raj* `2026-05-10 11:11`
+- **Updated docs** ([e1456a9](git@github.com:thehackersbrain/berserk/commit/e1456a9a6323dc59d3530b32dc173340304da34a)) - *Gaurav Raj* `2026-05-10 10:11`
+
+### 👷 CI/CD
+
+- **Updated workflow** ([dc09085](git@github.com:thehackersbrain/berserk/commit/dc090856051938dd8a5c2298484f89efc0290eff)) - *Gaurav Raj* `2026-05-10 10:27`
+- **Updated workflows** ([73cb57d](git@github.com:thehackersbrain/berserk/commit/73cb57d6d7dc919098707971ad8d829d3390af92)) - *Gaurav Raj* `2026-05-10 10:21`
+
+### 📦 Dependencies
+
+- **Updated version info** ([3fc14a0](git@github.com:thehackersbrain/berserk/commit/3fc14a0f5de2f964a6465363275c277ac472eccb)) - *Gaurav Raj* `2026-05-13 14:25`
+- **Updated things** ([7f527f2](git@github.com:thehackersbrain/berserk/commit/7f527f23ff8557a36a17885e7f356628fe65c250)) - *Gaurav Raj* `2026-05-12 00:36`
+- **Bumped version info** ([774129d](git@github.com:thehackersbrain/berserk/commit/774129de8d0cfd1480192c1a3a39ea1ddc11f20a)) - *Gaurav Raj* `2026-05-10 16:08`
+- **Updated doctor checks** ([2385187](git@github.com:thehackersbrain/berserk/commit/2385187f86d89e29c002b51fa90c09fce197950b)) - *Gaurav Raj* `2026-05-10 13:08`
+- **Bumped version info** ([ed17e3e](git@github.com:thehackersbrain/berserk/commit/ed17e3eed8da12c46029d82d338e5f6d1fed09dc)) - *Gaurav Raj* `2026-05-10 10:03`
+
+### 🔧 Other Changes
+
+- **Removed todo** ([44f2db2](git@github.com:thehackersbrain/berserk/commit/44f2db2d96ce09919a6322de25d7617eb640e2fe)) - *Gaurav Raj* `2026-05-13 14:20`
+- **Made docker related changes** ([a02cb44](git@github.com:thehackersbrain/berserk/commit/a02cb44498f206bba50dc0c22e5e9fb1b88d0d5a)) - *Gaurav Raj* `2026-05-13 14:12`
+- **Made changes** ([142de74](git@github.com:thehackersbrain/berserk/commit/142de7431774033de2abc96cf3fedc270edbaab6)) - *Gaurav Raj* `2026-05-13 14:00`
+- **Removed configs dir** ([eeb2dba](git@github.com:thehackersbrain/berserk/commit/eeb2dbad9911d8319ff7d9ef5b04e762413cec1f)) - *Gaurav Raj* `2026-05-11 02:53`
+- **Re-structured some things a bit more x2** ([2cd3fe9](git@github.com:thehackersbrain/berserk/commit/2cd3fe92560b17199b5bb4c9fc706a970b6ea753)) - *Gaurav Raj* `2026-05-10 09:28`
+- **Allowed to remove multiple tools per run** ([fb860f6](git@github.com:thehackersbrain/berserk/commit/fb860f6240366bc9ee192c3bfb0a3f6caac9f1d2)) - *Gaurav Raj* `2026-05-10 09:09`
+- **Remove redundant code** ([8937fa9](git@github.com:thehackersbrain/berserk/commit/8937fa95d371b04883158b6f6b6448d17fa2c159)) - *Gaurav Raj* `2026-05-10 09:01`
+- **Re-structured some things a bit more** ([7e50a37](git@github.com:thehackersbrain/berserk/commit/7e50a3785c4ed97a0c1d9fa20eee536801408b26)) - *Gaurav Raj* `2026-05-10 08:51`
+- **Re-structured some things** ([f8ce314](git@github.com:thehackersbrain/berserk/commit/f8ce3146f668b4284b46d67ca77ebaba9f74e490)) - *Gaurav Raj* `2026-05-10 08:39`
+- **Cleaned up makefile** ([9b11488](git@github.com:thehackersbrain/berserk/commit/9b11488f848331aa4ec1b9ad297a4bb3763a98f0)) - *Gaurav Raj* `2026-05-10 06:10`
+

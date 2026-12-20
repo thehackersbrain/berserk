@@ -22,7 +22,7 @@ var runCmd = &cobra.Command{
 	Short: "Run a Docker container from the catalog",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		containers, err := loadDockerGroups(nil)
+		containers, err := loadDockerGroups(tryLoadRegistry())
 		if err != nil {
 			return err
 		}
@@ -30,33 +30,10 @@ var runCmd = &cobra.Command{
 			return fmt.Errorf("no Docker catalog found at %s/containers — run `berserk sync` or check --config", configDir())
 		}
 
-		results := docker.Search(containers, args[0])
-		if len(results) == 0 {
-			return fmt.Errorf("no container matched %q", args[0])
+		c, err := pickContainer(containers, args[0])
+		if err != nil {
+			return err
 		}
-
-		// Prefer an exact name match when the substring search returns
-		// multiple hits — `berserk run nmap` should run the container
-		// literally named "nmap" even if "nmap-scan" also matches.
-		var picked *docker.Container
-		for i := range results {
-			if results[i].Name == args[0] {
-				picked = &results[i]
-				break
-			}
-		}
-		if picked == nil {
-			if len(results) > 1 {
-				pterm.Warning.Printfln("Multiple containers match %q — be more specific:", args[0])
-				for _, r := range results {
-					pterm.DefaultBasicText.Printfln("  %s", pterm.Green(r.Name))
-				}
-				return fmt.Errorf("ambiguous: %d matches", len(results))
-			}
-			picked = &results[0]
-		}
-
-		c := *picked
 		if strings.TrimSpace(c.Run) == "" {
 			return fmt.Errorf("container %q has empty run command in catalog", c.Name)
 		}
@@ -103,6 +80,31 @@ var runCmd = &cobra.Command{
 		}
 		return syscall.Exec("/bin/sh", []string{"sh", "-c", runStr}, os.Environ())
 	},
+}
+
+// pickContainer resolves name against the catalog. A case-insensitive exact
+// name match wins, so `berserk run nmap` runs "nmap" even if "nmap-scan"
+// also matches, and `berserk run chrome` runs "Chrome" rather than
+// reporting it as ambiguous with "Chromium". Otherwise the name must be a
+// substring of exactly one container.
+func pickContainer(containers []docker.Container, name string) (docker.Container, error) {
+	results := docker.Search(containers, name)
+	if len(results) == 0 {
+		return docker.Container{}, fmt.Errorf("no container matched %q", name)
+	}
+	for _, r := range results {
+		if strings.EqualFold(r.Name, name) {
+			return r, nil
+		}
+	}
+	if len(results) > 1 {
+		pterm.Warning.Printfln("Multiple containers match %q — be more specific:", name)
+		for _, r := range results {
+			pterm.DefaultBasicText.Printfln("  %s", pterm.Green(r.Name))
+		}
+		return docker.Container{}, fmt.Errorf("ambiguous: %d matches", len(results))
+	}
+	return results[0], nil
 }
 
 func init() {

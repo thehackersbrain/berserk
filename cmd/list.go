@@ -17,15 +17,12 @@ var (
 
 var listCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List tools, profiles, categories, or Docker container groups",
+	Short: "List tools, profiles, categories, or Docker containers",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		reg, _, _, err := loadContext()
-		if err != nil {
-			return err
-		}
-
 		if listContainers {
-			containers, err := loadDockerGroups(reg)
+			// The registry is only used to check container categories, so a
+			// broken tool catalog must not hide the container catalog.
+			containers, err := loadDockerGroups(tryLoadRegistry())
 			if err != nil {
 				return err
 			}
@@ -53,6 +50,11 @@ var listCmd = &cobra.Command{
 			return nil
 		}
 
+		reg, _, _, err := loadContext()
+		if err != nil {
+			return err
+		}
+
 		if listCategories {
 			if len(reg.Categories) == 0 {
 				pterm.Info.Println("No categories defined.")
@@ -67,12 +69,26 @@ var listCmd = &cobra.Command{
 				return reg.Categories[idx[a]].Name < reg.Categories[idx[b]].Name
 			})
 
-			data := pterm.TableData{{"CATEGORY", "TOOLS", "DESCRIPTION"}}
+			// Containers share the category taxonomy; count them too so a
+			// container-only category doesn't look empty.
+			containers, err := loadDockerGroups(nil)
+			if err != nil {
+				pterm.Warning.Printfln("%v", err)
+			}
+			containerCount := map[string]int{}
+			for _, c := range containers {
+				for _, cat := range c.Category {
+					containerCount[cat]++
+				}
+			}
+
+			data := pterm.TableData{{"CATEGORY", "TOOLS", "CONTAINERS", "DESCRIPTION"}}
 			for _, i := range idx {
 				c := reg.Categories[i]
 				data = append(data, []string{
 					c.Name,
 					pterm.Sprintf("%d", reg.CategoryToolCount(c.Name)),
+					pterm.Sprintf("%d", containerCount[c.Name]),
 					c.Description,
 				})
 			}
@@ -87,7 +103,7 @@ var listCmd = &cobra.Command{
 			if n == 1 {
 				suffix = "y"
 			}
-			pterm.DefaultBasicText.Printfln("%s categor%s — filter with: berserk search --category <name>",
+			pterm.DefaultBasicText.Printfln("%s categor%s — filter with: berserk search --category <name>, install tools with: berserk install --category <name>",
 				pterm.Bold.Sprintf("%d", n), suffix)
 			return nil
 		}
@@ -169,7 +185,7 @@ func renderToolTable(tools []registry.Tool, showStatus bool, installed map[strin
 func init() {
 	listCmd.Flags().BoolVarP(&listProfiles, "profiles", "p", false, "list all profiles")
 	listCmd.Flags().BoolVarP(&listCategories, "categories", "c", false, "list all categories")
-	listCmd.Flags().BoolVarP(&listContainers, "containers", "d", false, "list Docker container groups from the catalog")
+	listCmd.Flags().BoolVarP(&listContainers, "containers", "d", false, "list Docker containers from the catalog")
 	listCmd.MarkFlagsMutuallyExclusive("profiles", "categories", "containers")
 	rootCmd.AddCommand(listCmd)
 }

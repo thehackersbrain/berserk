@@ -1,5 +1,5 @@
-// Package docker handles the docker related things
-// keeping the docker and tools registry seperate
+// Package docker loads and searches the Docker container catalog, kept
+// separate from the tool registry.
 package docker
 
 import (
@@ -21,9 +21,27 @@ func LoadFile(path string) ([]Container, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 
-	var containers []Container
-	if err := yaml.Unmarshal(data, &containers); err != nil {
+	// Decode alongside the keys of the pre-0.2.0 group schema so an old
+	// catalog is reported instead of silently turning each group into an
+	// empty container.
+	var entries []struct {
+		Container  `yaml:",inline"`
+		Containers any `yaml:"containers"`
+		Categories any `yaml:"categories"`
+	}
+	if err := yaml.Unmarshal(data, &entries); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+
+	containers := make([]Container, 0, len(entries))
+	for i, e := range entries {
+		if e.Containers != nil || e.Categories != nil {
+			return nil, fmt.Errorf("%s uses the old group-based container format (entry %q) — run `berserk sync` to get the current catalog", path, e.Name)
+		}
+		if strings.TrimSpace(e.Name) == "" {
+			return nil, fmt.Errorf("%s: container entry %d has no name", path, i+1)
+		}
+		containers = append(containers, e.Container)
 	}
 
 	return containers, nil
@@ -60,10 +78,20 @@ func LoadDir(dir string) ([]Container, error) {
 	}
 
 	var all []Container
+	seen := map[string]string{}
 	for _, p := range paths {
 		containers, err := LoadFile(p)
 		if err != nil {
 			return nil, err
+		}
+		for _, c := range containers {
+			if where, dup := seen[c.Name]; dup {
+				if where == p {
+					return nil, fmt.Errorf("container %q is defined twice in %s", c.Name, p)
+				}
+				return nil, fmt.Errorf("container %q is defined in both %s and %s", c.Name, where, p)
+			}
+			seen[c.Name] = p
 		}
 		all = append(all, containers...)
 	}
@@ -91,4 +119,3 @@ func Validate(containers []Container, allowed []string) error {
 	}
 	return errors.Join(errs...)
 }
-

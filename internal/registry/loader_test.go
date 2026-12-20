@@ -785,3 +785,32 @@ func TestLoadDirSkipsContainersDir(t *testing.T) {
 		t.Errorf("want 1 tool, got %d", len(reg.Tools))
 	}
 }
+
+func TestToolsForCategories(t *testing.T) {
+	reg, err := Load(writeTestYAML(t, testYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := names(reg.ToolsForCategories([]string{"Web", " recon"}))
+	if fmt.Sprint(got) != "[mytool rustytool]" {
+		t.Errorf("case/space-insensitive, deduped: got %v", got)
+	}
+	if got := reg.ToolsForCategories([]string{"", "  "}); got != nil {
+		t.Errorf("blank names: got %v, want nil", names(got))
+	}
+	if got := reg.ToolsForCategories([]string{"nope"}); len(got) != 0 {
+		t.Errorf("unknown category: got %v", names(got))
+	}
+}
+
+func TestUnknownCategories(t *testing.T) {
+	reg, err := Load(writeTestYAML(t, testYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reg.UnknownCategories([]string{"WEB", " recon", "recn", ""})
+	if fmt.Sprint(got) != "[recn]" {
+		t.Errorf("got %v, want [recn]", got)
+	}
+}

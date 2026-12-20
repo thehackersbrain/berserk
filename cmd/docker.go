@@ -68,15 +68,20 @@ func expandTilde(p string) string {
 	return p
 }
 
-// rewriteBtweakPaths replaces ~/btweak/{containers,docker}/ with the
-// configured berserk data dir's matching subdirs. Used for display so the
-// user sees where data actually lives without expanding ~ to an absolute
-// path when the config uses "~/" form.
+// rewriteBtweakPaths replaces ~/berserk/{containers,docker}/ (the catalog's
+// default) and the btweak-era ~/btweak/{containers,docker}/ with the
+// configured berserk data dir's matching subdirs, in a single pass so a
+// rewritten path is never rewritten again. Used for display so the user sees
+// where data actually lives without expanding ~ to an absolute path when the
+// config uses "~/" form.
 func rewriteBtweakPaths(cfgDir, s string) string {
 	root := displayDockerDataDir(cfgDir)
-	s = strings.ReplaceAll(s, "~/btweak/containers/", root+"/containers/")
-	s = strings.ReplaceAll(s, "~/btweak/docker/", root+"/docker/")
-	return s
+	return strings.NewReplacer(
+		"~/berserk/containers/", root+"/containers/",
+		"~/berserk/docker/", root+"/docker/",
+		"~/btweak/containers/", root+"/containers/",
+		"~/btweak/docker/", root+"/docker/",
+	).Replace(s)
 }
 
 // expandRunCmd rewrites btweak-era volume paths to the configured data dir
@@ -132,8 +137,10 @@ func ensureVolumeDirs(paths []string) error {
 // best-effort contexts (search) degrade silently. Real parse/IO errors
 // are returned as-is so the caller can surface them.
 //
-// If reg is non-nil, the container categories are validated against the
-// registry's declared categories.
+// If reg is non-nil, the container categories are checked against the
+// registry's declared categories. Undeclared categories are a catalog
+// authoring mistake, not a reason to hide the catalog: every command warns
+// about them and keeps all containers usable.
 func loadDockerGroups(reg *registry.Registry) ([]docker.Container, error) {
 	dir := filepath.Join(configDir(), "containers")
 	containers, err := docker.LoadDir(dir)
@@ -143,11 +150,22 @@ func loadDockerGroups(reg *registry.Registry) ([]docker.Container, error) {
 
 	if reg != nil {
 		if err := docker.Validate(containers, reg.CategoryNames()); err != nil {
-			return nil, err
+			pterm.Warning.Printfln("docker catalog at %s:\n%v", dir, err)
 		}
 	}
 
 	return containers, nil
+}
+
+// tryLoadRegistry loads the tool registry for commands that only need it
+// to validate the container catalog. It returns nil when the registry
+// can't be loaded, so container commands keep working without it.
+func tryLoadRegistry() *registry.Registry {
+	reg, err := registry.LoadDir(configDir())
+	if err != nil {
+		return nil
+	}
+	return reg
 }
 
 // printContainerDetails prints a container's name, description, pull/run

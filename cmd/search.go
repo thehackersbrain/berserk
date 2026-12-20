@@ -28,7 +28,7 @@ A text query matches tools (name/alias/description) AND Docker containers
 (name). Tool-specific filters narrow only the tool results.
 
   berserk search nmap                  # tools + containers named 'nmap'
-  berserk search --category recon      # tools tagged 'recon' (no containers)
+  berserk search --category recon      # tools and containers tagged 'recon'
   berserk search ad --installer pipx   # 'ad' tools installed via pipx
   berserk search --available web       # web tools not yet installed
   berserk search --profile red-team    # search within a profile
