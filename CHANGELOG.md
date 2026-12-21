@@ -4,7 +4,17 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
-## v0.2.6 (unreleased)
+## v0.2.7
+
+### ✨ Features
+
+- `berserk fix` takes over btweak's `fix` (btweak is retired; the berserk package replaces `berserk-btweak`):
+  - `--db-lck` removes a stale `/var/lib/pacman/db.lck`, and refuses while pacman is running.
+  - `--keyring` (`-g`/`--gpg`, btweak's name) runs `pacman-key --init` and `--populate`, makes sure the Berserk Arch package key (`E5B40954…469A`) is trusted (fetched by its pinned fingerprint from keyserver.ubuntu.com only if missing), then updates `archlinux-keyring` and `berserk-keyring`. btweak instead trusted the maintainer's git commit key, which signs no packages.
+  - `-n`/`--dry-run` prints the commands; `-y` passes `--noconfirm` to pacman.
+- `berserk doctor` also reports a stale pacman lock, a missing or untrusted Berserk Arch key, and a signing subkey that has expired or expires within 30 days.
+
+## v0.2.6
 
 ### ✨ Features
 

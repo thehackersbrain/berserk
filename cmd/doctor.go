@@ -7,6 +7,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
@@ -159,7 +160,7 @@ func appendToPATH(binDir string) error {
 
 var doctorCmd = &cobra.Command{
 	Use:   "doctor",
-	Short: "Verify all installer backends are available",
+	Short: "Verify installer backends, pacman's lock and the signing key",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var items []pterm.BulletListItem
 		ok := 0
@@ -298,6 +299,7 @@ var doctorCmd = &cobra.Command{
 			}
 		}
 
+		items = append(items, pacmanHealthItems(time.Now())...)
 		if err := pterm.DefaultBulletList.WithItems(items).Render(); err != nil {
 			return err
 		}

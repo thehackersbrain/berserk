@@ -145,13 +145,16 @@ berserk search [query] [filters]     ranked search across name/alias/category/de
 berserk search info <tool>           show source, repo, installer for a tool (note: subcommand of search)
 berserk run <container> [-t] [-f F]  run a Docker container from the catalog (-t = new kitty terminal, -f = extra docker run flags)
 berserk sync                         sync tools catalog (clone if absent, pull if present)
-berserk doctor                       verify all backends, fix PATH, install helpers, create /opt/berserk
+berserk doctor                       verify all backends, fix PATH, install helpers, create /opt/berserk;
+                                     also reports a stale pacman lock and the Berserk Arch signing key
+berserk fix --db-lck                 remove a stale /var/lib/pacman/db.lck (refused while pacman runs)
+berserk fix --keyring                rebuild pacman's keyring and trust the Berserk Arch key (-g/--gpg alias; -n = dry run)
 berserk self-update                  update berserk itself
 berserk --docker-clean               stop all containers, rmi all images, prune, delete ~/berserk/{docker,containers}
 berserk version
 ```
 
-Operations that need root (system-package installs, `/usr/local/bin` writes, `berserk sync`) shell out to `sudo` directly; if you're already root or `sudo` is unavailable, run those commands as root. See [Configuration](#configuration) for global flags and `config.yaml` keys.
+Operations that need root (system-package installs, `/usr/local/bin` writes, `berserk sync`, `berserk fix`) shell out to `sudo` directly; if you're already root or `sudo` is unavailable, run those commands as root. See [Configuration](#configuration) for global flags and `config.yaml` keys.
 
 ## Profiles & categories
 
