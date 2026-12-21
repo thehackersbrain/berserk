@@ -6,6 +6,15 @@ Curated offensive security tool manager for BerserkArch.
 
 ## Install
 
+On Berserk Arch, berserk comes preinstalled from the `berserkarch-core` repo (`/usr/bin/berserk`) and is updated with `sudo pacman -Syu`. It replaces the retired `btweak`: `btweak fix` is now [`berserk fix`](#usage).
+
+```bash
+sudo pacman -S berserk
+berserk sync
+```
+
+On other systems, build it yourself:
+
 ```bash
 git clone https://github.com/thehackersbrain/berserk
 cd berserk
@@ -151,7 +160,7 @@ berserk fix --db-lck                 remove a stale /var/lib/pacman/db.lck (refu
 berserk fix --keyring                rebuild pacman's keyring and trust the Berserk Arch key (-g/--gpg alias; -n = dry run)
 berserk self-update                  update berserk itself
 berserk --docker-clean               stop all containers, rmi all images, prune, delete ~/berserk/{docker,containers}
-berserk version
+berserk --version
 ```
 
 Operations that need root (system-package installs, `/usr/local/bin` writes, `berserk sync`, `berserk fix`) shell out to `sudo` directly; if you're already root or `sudo` is unavailable, run those commands as root. See [Configuration](#configuration) for global flags and `config.yaml` keys.
