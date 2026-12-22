@@ -22,8 +22,8 @@ var rootDockerClean bool
 // config-dir override path must call.
 var rootCmd = &cobra.Command{
 	Use:               "berserk",
-	Short:             "Curated offensive security tool manager",
-	Long:              "Package Manager for Security Tools, always from original sources, always latest.",
+	Short:             "The default package manager for Berserk Arch",
+	Long:              "The default package manager for Berserk Arch: system packages, the AUR and security tools.",
 	CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 }
 

@@ -1,6 +1,8 @@
 # berserk
 
-Curated offensive security tool manager for BerserkArch.
+The default package manager for Berserk Arch: system packages, the AUR and security tools.
+
+It works on top of `pacman`: `berserk install` takes security tools from a curated catalog, installed from their original sources, and everything else from pacman's repos or the AUR. `berserk update` updates all of it.
 
 ---
 
