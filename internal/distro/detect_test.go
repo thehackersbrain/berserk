@@ -1,43 +1,58 @@
 package distro
 
-import "testing"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
-func TestDetect(t *testing.T) {
+func TestCheck(t *testing.T) {
 	cases := []struct {
-		content string
-		want    Distro
+		name, osRelease string
+		archMarker      bool
+		wantErr         string // "" means supported
 	}{
-		{"ID=arch\n", Arch},
-		{"ID=berserkarch\n", Arch},
-		{"ID=manjaro\nID_LIKE=arch\n", Arch},
-		{"ID=kali\n", Kali},
-		{"ID=parrot\n", Parrot},
-		{"ID=debian\n", Debian},
-		{"ID=ubuntu\nID_LIKE=debian\n", Debian},
-		{"ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n", Debian},
-		{"ID=something_weird\n", Unknown},
-		{"", Unknown},
-	}
+		{"arch", "ID=arch\n", false, ""},
+		{"berserkarch", "ID=\"berserkarch\"\nID_LIKE=\"arch\"\n", false, ""},
+		{"manjaro", "ID=manjaro\nID_LIKE=arch\n", false, ""},
+		{"arch arm", "ID=archarm\nID_LIKE=arch\n", false, ""},
+		{"several ID_LIKE", "ID=foo\nID_LIKE='bar arch'\n", false, ""},
+		{"derivative without ID_LIKE", "ID=derivative\n", true, ""},
+		{"no os-release, arch marker", "", true, ""},
 
+		{"kali", "PRETTY_NAME=\"Kali GNU/Linux Rolling\"\nID=kali\nID_LIKE=debian\n", false, "Kali GNU/Linux Rolling"},
+		{"debian", "ID=debian\n", false, "debian"},
+		{"ID_LIKE only contains arch as a substring", "ID=foo\nID_LIKE=monarch\n", false, "foo"},
+		{"no os-release", "", false, "an unknown system"},
+	}
 	for _, tc := range cases {
-		got := parseAndClassify(tc.content)
-		if got != tc.want {
-			t.Errorf("content=%q: got %v, want %v", tc.content, got, tc.want)
-		}
-	}
-}
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			osRelease := filepath.Join(dir, "os-release")
+			archRelease := filepath.Join(dir, "arch-release")
+			if tc.osRelease != "" {
+				if err := os.WriteFile(osRelease, []byte(tc.osRelease), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.archMarker {
+				if err := os.WriteFile(archRelease, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-func TestDistroString(t *testing.T) {
-	cases := map[Distro]string{
-		Arch:    "arch",
-		Kali:    "kali",
-		Parrot:  "parrot",
-		Debian:  "debian",
-		Unknown: "unknown",
-	}
-	for d, want := range cases {
-		if got := d.String(); got != want {
-			t.Errorf("Distro(%d).String() = %q, want %q", d, got, want)
-		}
+			err := check(osRelease, archRelease)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("want supported, got %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("got %v, want ErrUnsupported naming %q", err, tc.wantErr)
+			}
+		})
 	}
 }

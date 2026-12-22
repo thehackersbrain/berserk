@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 
 	"github.com/spf13/cobra"
-	"github.com/thehackersbrain/berserk/internal/distro"
 	"github.com/thehackersbrain/berserk/internal/installer"
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
@@ -41,7 +40,7 @@ var updateCmd = &cobra.Command{
 			return fmt.Errorf("--profile and explicit tool names are mutually exclusive")
 		}
 
-		reg, d, opts, err := loadContext()
+		reg, opts, err := loadContext()
 		if err != nil {
 			return err
 		}
@@ -66,24 +65,20 @@ var updateCmd = &cobra.Command{
 			if len(unknown) > 0 {
 				return fmt.Errorf("unknown tool(s): %s", strings.Join(unknown, ", "))
 			}
-			// Parity with install: drop tools not configured for this
-			// distro instead of letting them error deep in pacman/apt.
-			tools = filterByDistro(tools, d)
 			if !opts.DryRun {
 				installer.SudoKeepAlive()
 			}
 			// Parity with install + the --profile branch: honor parallel.
-			failed.Store(updateAll(tools, d, opts, reg.Config.Parallel))
+			failed.Store(updateAll(tools, opts, reg.Config.Parallel))
 		case updateProfile != "":
 			tools, err := reg.ToolsForProfile(updateProfile)
 			if err != nil {
 				return err
 			}
-			tools = filterByDistro(tools, d)
 			if !opts.DryRun {
 				installer.SudoKeepAlive()
 			}
-			failed.Store(updateAll(tools, d, opts, reg.Config.Parallel))
+			failed.Store(updateAll(tools, opts, reg.Config.Parallel))
 		default:
 			if !opts.DryRun {
 				installer.SudoKeepAlive()
@@ -288,7 +283,7 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int
 	return 0
 }
 
-func updateAll(tools []registry.Tool, d distro.Distro, opts installer.Options, parallel bool) int32 {
+func updateAll(tools []registry.Tool, opts installer.Options, parallel bool) int32 {
 	var failed atomic.Int32
 
 	doOne := func(t registry.Tool) {
@@ -300,7 +295,7 @@ func updateAll(tools []registry.Tool, d distro.Distro, opts installer.Options, p
 			printProgress("Updating %s...", t.Name)
 			printMu.Unlock()
 		}
-		if err := installer.Update(t, d, opts); err != nil {
+		if err := installer.Update(t, opts); err != nil {
 			failed.Add(1)
 			printMu.Lock()
 			printErr("%s: %v", t.Name, err)

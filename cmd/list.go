@@ -50,7 +50,7 @@ var listCmd = &cobra.Command{
 			return nil
 		}
 
-		reg, _, _, err := loadContext()
+		reg, _, err := loadContext()
 		if err != nil {
 			return err
 		}

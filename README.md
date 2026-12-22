@@ -13,7 +13,9 @@ sudo pacman -S berserk
 berserk sync
 ```
 
-On other systems, build it yourself:
+berserk runs only on Arch Linux and Arch-based distros. Anywhere else, every command stops with an error; [v0.2.7](https://github.com/thehackersbrain/berserk/releases/tag/v0.2.7) was the last release that ran on Kali, Parrot and Debian.
+
+On other Arch-based systems, build it yourself:
 
 ```bash
 git clone https://github.com/thehackersbrain/berserk
@@ -37,20 +39,12 @@ sudo install -d /usr/share/berserk
 berserk sync
 ```
 
-### Arch Linux
+### Dependencies
 
-Make sure these deps are installed
+Make sure these are installed
 
 ```bash
 sudo pacman -Syy rust cargo nodejs npm ruby git python-pipx go pkgconf openssl base-devel cmake make --noconfirm
-```
-
-### Kali Linux
-
-Make sure these deps are installed
-
-```bash
-sudo apt install golang-go cargo pipx gem ruby-dev make openssl libssl-dev -y
 ```
 
 `berserk` reads its config directory on every invocation. By default that's
@@ -101,14 +95,14 @@ docker_data_dir: ~/berserk              # default: ~/berserk
 | --- | --- | --- | --- |
 | `github_token` | string | `""` | Auth token used by the `binary` installer's GitHub Release downloader (raises the unauthenticated 60 req/h rate limit). `$GITHUB_TOKEN` in the env overrides this — convenient for CI without leaking the token into config files. |
 | `install_dir` | string | `/usr/local/bin` | Where the `binary` installer drops downloaded executables. Needs write access (berserk shells out to `sudo install` when the dir isn't user-writable). |
-| `parallel` | bool | `false` | Fan out per-tool install/update across goroutines. Per-backend system pkg-mgr calls (`pacman`, `apt`) are still serialized through a single mutex — only the lookup/download/extract phases parallelize. |
+| `parallel` | bool | `false` | Fan out per-tool install/update across goroutines. `pacman` calls are still serialized through a single mutex — only the lookup/download/extract phases parallelize. |
 | `verbose` | bool | `false` | Stream the underlying installer command's stdout/stderr to your terminal instead of capturing it. Useful when an install fails and you need to see what `pipx`/`cargo`/`go install` actually said. |
 | `docker_data_dir` | string | `~/berserk` | Root directory for container volume mounts. The container catalog references `~/btweak/{containers,docker}/...` paths (the Python predecessor's layout); berserk rewrites the `~/btweak/` prefix to `<docker_data_dir>/` at runtime. Set this to relocate persistent container data — e.g. to a non-home volume or shared mount. Leading `~/` is expanded against `$HOME`; absolute paths are used as-is. `berserk --docker-clean` deletes `<docker_data_dir>/{docker,containers}`. |
 
 Global flags that aren't in `config.yaml`:
 
 - `--config <dir>` — override the config directory (default `/usr/share/berserk`).
-- `--yes` / `-y` — auto-confirm system pkg-mgr prompts (pacman `--noconfirm`, apt `-y`). Off by default so the underlying pkg mgr can still prompt on conflicts.
+- `--yes` / `-y` — auto-confirm pacman prompts (`--noconfirm`). Off by default so pacman can still prompt on conflicts. `self-update` always asks before a system update, even with `-y`.
 - `NO_COLOR=1` — disable ANSI colors (env var).
 
 ## Quick start
@@ -158,7 +152,8 @@ berserk doctor                       verify all backends, fix PATH, install help
                                      also reports a stale pacman lock and the Berserk Arch signing key
 berserk fix --db-lck                 remove a stale /var/lib/pacman/db.lck (refused while pacman runs)
 berserk fix --keyring                rebuild pacman's keyring and trust the Berserk Arch key (-g/--gpg alias; -n = dry run)
-berserk self-update                  update berserk itself
+berserk self-update                  update berserk itself: offers `sudo pacman -Syu` when a pacman package owns it,
+                                     otherwise downloads the latest GitHub release
 berserk --docker-clean               stop all containers, rmi all images, prune, delete ~/berserk/{docker,containers}
 berserk --version
 ```
@@ -196,7 +191,6 @@ tools:
     repo: Pennyw0rth/NetExec
     depends: # optional build/runtime deps
       arch: [openssl, pkgconf]
-      debian: [libssl-dev, pkg-config]
 ```
 
 Validation enforces the contract: an entry referencing an undeclared profile
@@ -218,10 +212,10 @@ Edit any tool yaml file under `packages/` in your config dir (`packages/tools.ya
 | `gem`     | (`package` defaults)                               | `package: evil-winrm`                                          |
 | `npm`     | (`package` defaults)                               | `package: <pkg>`                                               |
 | `binary`  | `repo` + `asset_pattern`                           | `repo: BishopFox/sliver`, `asset_pattern: sliver-client_linux` |
-| `system`  | `arch_package` or `debian_package` (default: name) |                                                                |
+| `system`  | `arch_package` (default: name)                     |                                                                |
 | `git`     | `repo`                                             | `repo: flangvik/SharpCollection`                               |
 
-Optional fields: `description`, `category` (list, must exist in categories.yaml), `profiles` (list, must exist in profiles.yaml), `aliases` (list), `python_version` (pipx-only), `branch` (git-only, defaults to repo default branch), `entry_scripts` (git-only, list of script filenames to expose as shims), `runtime` (git-only, required when `entry_scripts` is set; currently `python`), `pip_deps` (git-only, explicit pip packages — additive with `requirements.txt`), `depends` (map of distro to package list).
+Optional fields: `description`, `category` (list, must exist in categories.yaml), `profiles` (list, must exist in profiles.yaml), `aliases` (list), `python_version` (pipx-only), `branch` (git-only, defaults to repo default branch), `entry_scripts` (git-only, list of script filenames to expose as shims), `runtime` (git-only, required when `entry_scripts` is set; currently `python`), `pip_deps` (git-only, explicit pip packages — additive with `requirements.txt`), `depends` (`arch: [...]`, pacman packages to install first). The older `debian_package` and `depends.debian` fields are ignored.
 
 #### git + Python script tools
 

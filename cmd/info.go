@@ -13,7 +13,7 @@ var infoCmd = &cobra.Command{
 	Short: "Show detailed info about a tool",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		reg, _, _, err := loadContext()
+		reg, _, err := loadContext()
 		if err != nil {
 			return err
 		}
@@ -56,14 +56,8 @@ var infoCmd = &cobra.Command{
 		if t.ArchPackage != "" {
 			rows = append(rows, []string{"Arch pkg", t.ArchPackage})
 		}
-		if t.DebianPackage != "" {
-			rows = append(rows, []string{"Debian pkg", t.DebianPackage})
-		}
 		if deps := t.Depends["arch"]; len(deps) > 0 {
-			rows = append(rows, []string{"Deps (arch)", strings.Join(deps, ", ")})
-		}
-		if deps := t.Depends["debian"]; len(deps) > 0 {
-			rows = append(rows, []string{"Deps (debian)", strings.Join(deps, ", ")})
+			rows = append(rows, []string{"Deps", strings.Join(deps, ", ")})
 		}
 
 		return pterm.DefaultTable.WithBoxed().WithLeftAlignment().WithData(rows).Render()

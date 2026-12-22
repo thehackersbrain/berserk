@@ -37,7 +37,7 @@ Tool results show a green ✓ for tools already on your $PATH.
 Use 'berserk run <name>' to launch a matched container.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		reg, _, _, err := loadContext()
+		reg, _, err := loadContext()
 		if err != nil {
 			return err
 		}

@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/thehackersbrain/berserk/internal/distro"
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
@@ -14,8 +13,7 @@ type Options struct {
 	InstallDir  string
 	GithubToken string
 	DryRun      bool
-	// AssumeYes routes `--yes` through to the underlying system package
-	// managers as `--noconfirm` (pacman) or `-y` (apt). Off by default —
+	// AssumeYes routes `--yes` through to pacman as `--noconfirm`. Off by default —
 	// non-interactive mode masks legitimate prompts (replace-on-conflict,
 	// downgrade confirmations) that the user often needs to see.
 	AssumeYes bool
@@ -27,16 +25,16 @@ type Options struct {
 // decision.
 func SetVerbose(v bool) { Verbose = v }
 
-func Install(tool registry.Tool, d distro.Distro, opts Options) error {
+func Install(tool registry.Tool, opts Options) error {
 	if opts.DryRun {
-		if err := installDeps(tool, d, true, opts.AssumeYes); err != nil {
+		if err := installDeps(tool, true, opts.AssumeYes); err != nil {
 			return err
 		}
 		fmt.Printf("[dry-run] would install %s via %s\n", tool.Name, tool.Installer)
 		return nil
 	}
 
-	if err := installDeps(tool, d, false, opts.AssumeYes); err != nil {
+	if err := installDeps(tool, false, opts.AssumeYes); err != nil {
 		return fmt.Errorf("installing deps for %s: %w", tool.Name, err)
 	}
 
@@ -56,7 +54,7 @@ func Install(tool registry.Tool, d distro.Distro, opts Options) error {
 	case "git":
 		return GitClone(tool)
 	case "system":
-		return System(tool, d, opts.AssumeYes)
+		return System(tool, opts.AssumeYes)
 	case "custom":
 		return CustomInstall(tool)
 	default:
@@ -70,18 +68,18 @@ func Install(tool registry.Tool, d distro.Distro, opts Options) error {
 // errors on "already installed", `cargo install` skips already-installed
 // crates without --force, `gem install` won't bump versions, and `pacman -S
 // --needed` skips packages already present.
-func Update(tool registry.Tool, d distro.Distro, opts Options) error {
+func Update(tool registry.Tool, opts Options) error {
 	if opts.DryRun {
-		if err := installDeps(tool, d, true, opts.AssumeYes); err != nil {
+		if err := installDeps(tool, true, opts.AssumeYes); err != nil {
 			return err
 		}
 		fmt.Printf("[dry-run] would update %s via %s\n", tool.Name, tool.Installer)
 		return nil
 	}
 	// Re-run deps before update so a tool that grew a new dependency in the
-	// catalog gets it on next `berserk update <tool>`. pacman --needed and
-	// apt are idempotent on already-present packages.
-	if err := installDeps(tool, d, false, opts.AssumeYes); err != nil {
+	// catalog gets it on next `berserk update <tool>`. pacman --needed
+	// is idempotent on already-present packages.
+	if err := installDeps(tool, false, opts.AssumeYes); err != nil {
 		return fmt.Errorf("installing deps for %s: %w", tool.Name, err)
 	}
 	switch tool.Installer {
@@ -94,16 +92,16 @@ func Update(tool registry.Tool, d distro.Distro, opts Options) error {
 	case "git":
 		return GitPull(tool)
 	case "system":
-		return SystemUpdate(tool, d, opts.AssumeYes)
+		return SystemUpdate(tool, opts.AssumeYes)
 	case "custom":
 		// Re-running the install script is the standard upgrade path.
 		return CustomInstall(tool)
 	default:
-		return Install(tool, d, opts)
+		return Install(tool, opts)
 	}
 }
 
-func Remove(tool registry.Tool, d distro.Distro, opts Options) error {
+func Remove(tool registry.Tool, opts Options) error {
 	switch tool.Installer {
 	case "pipx":
 		return runCmd("pipx", "uninstall", tool.Name)
@@ -132,34 +130,7 @@ func Remove(tool registry.Tool, d distro.Distro, opts Options) error {
 		return removeBinary(tool.Name, opts.InstallDir)
 
 	case "system":
-		switch d {
-		case distro.Arch:
-			pkg := tool.ArchPackage
-			if pkg == "" {
-				pkg = tool.Name
-			}
-			// -Rns: also remove unused dependencies (-s) and skip saving
-			// pacman backup files for the package's config (-n).
-			args := []string{"pacman", "-Rns"}
-			if opts.AssumeYes {
-				args = append(args, "--noconfirm")
-			}
-			args = append(args, pkg)
-			return runPkgMgrCmd(opts.AssumeYes, args...)
-		case distro.Kali, distro.Parrot, distro.Debian:
-			pkg := tool.DebianPackage
-			if pkg == "" {
-				pkg = tool.Name
-			}
-			args := []string{"apt", "remove"}
-			if opts.AssumeYes {
-				args = append(args, "-y")
-			}
-			args = append(args, pkg)
-			return runPkgMgrCmd(opts.AssumeYes, args...)
-		default:
-			return fmt.Errorf("system installer: unsupported distro %s", d)
-		}
+		return SystemRemove(tool, opts.AssumeYes)
 
 	case "git":
 		return GitRemove(tool)
@@ -173,7 +144,7 @@ func Remove(tool registry.Tool, d distro.Distro, opts Options) error {
 // removeBinary deletes a binary-installer artifact. Prefer the staged path
 // at <installDir>/<name>; fall back to PATH only when the resolved entry
 // lives under installDir. Without that gate, a system-installed binary of
-// the same name (apt, brew, etc.) shadowing ours on PATH would get deleted.
+// the same name (pacman, brew, etc.) shadowing ours on PATH would get deleted.
 func removeBinary(name, installDir string) error {
 	if installDir == "" {
 		installDir = "/usr/local/bin"
@@ -215,7 +186,7 @@ func removeGoBinary(name string) error {
 
 	// PATH fallback only fires for binaries that resolve back to a
 	// Go-managed directory. Without that gate, a system-installed binary
-	// of the same name (apt, brew, etc.) would get deleted instead.
+	// of the same name (pacman, brew, etc.) would get deleted instead.
 	path, err := exec.LookPath(name)
 	if err != nil {
 		return fmt.Errorf("%s not found in GOBIN (%s) or PATH", name, gobin)

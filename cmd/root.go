@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -37,7 +38,24 @@ func Execute() {
 // tool catalog yaml files (any *.yaml or *.yml that isn't named config.yaml).
 const defaultConfigDir = "/usr/share/berserk"
 
+// checkDistro stops every command on systems berserk doesn't support. Help
+// and --version don't go through it, because cobra handles them earlier.
+func checkDistro() error {
+	err := distro.Check()
+	if errors.Is(err, distro.ErrUnsupported) {
+		return fmt.Errorf("%w\n\tv0.2.7 is the last release that ran on Kali, Parrot and Debian: https://github.com/%s/releases/tag/v0.2.7", err, berserkRepo)
+	}
+	return err
+}
+
 func init() {
+	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		if err := checkDistro(); err != nil {
+			cmd.SilenceUsage = true
+			return err
+		}
+		return nil
+	}
 	rootCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if rootDockerClean {
 			return runDockerClean(cmd)
@@ -45,9 +63,9 @@ func init() {
 		return cmd.Help()
 	}
 	rootCmd.PersistentFlags().String("config", "", "config directory holding config.yaml and tool catalog yaml files (default "+defaultConfigDir+")")
-	// --yes/-y maps to pacman's --noconfirm and apt's -y; off by default so
-	// the underlying pkg mgr can still prompt on conflicts/replacements.
-	rootCmd.PersistentFlags().BoolP("yes", "y", false, "assume yes to system pkg mgr prompts (pacman --noconfirm / apt -y)")
+	// --yes/-y maps to pacman's --noconfirm; off by default so
+	// pacman can still prompt on conflicts/replacements.
+	rootCmd.PersistentFlags().BoolP("yes", "y", false, "assume yes to pacman prompts (--noconfirm)")
 	rootCmd.Flags().BoolVar(&rootDockerClean, "docker-clean", false, "stop all containers, remove all images, prune, delete ~/berserk volume data")
 	rootCmd.SetHelpCommand(&cobra.Command{Hidden: true})
 }
@@ -61,14 +79,12 @@ func configDir() string {
 	return defaultConfigDir
 }
 
-func loadContext() (*registry.Registry, distro.Distro, installer.Options, error) {
+func loadContext() (*registry.Registry, installer.Options, error) {
 	dir := configDir()
 	reg, err := registry.LoadDir(dir)
 	if err != nil {
-		return nil, 0, installer.Options{}, fmt.Errorf("loading registry from %s: %w\n\trun %s to get the tools catalog", dir, err, pterm.Green("berserk sync"))
+		return nil, installer.Options{}, fmt.Errorf("loading registry from %s: %w\n\trun %s to get the tools catalog", dir, err, pterm.Green("berserk sync"))
 	}
-
-	d := distro.Detect()
 
 	// Config keys come from <dir>/config.yaml (flat schema). GITHUB_TOKEN
 	// in the env still wins because it's the way most CI users set it.
@@ -97,5 +113,5 @@ func loadContext() (*registry.Registry, distro.Distro, installer.Options, error)
 		AssumeYes:   assumeYes,
 	}
 
-	return reg, d, opts, nil
+	return reg, opts, nil
 }

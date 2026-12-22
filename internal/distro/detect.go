@@ -1,87 +1,80 @@
-// Package distro -- distro detection
+// Package distro checks that berserk runs on Arch Linux or a distro based on
+// it, the only systems it supports.
 package distro
 
 import (
 	"bufio"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"slices"
 	"strings"
 )
 
-type Distro int
-
-const (
-	Arch Distro = iota
-	Kali
-	Parrot
-	Debian
-	Unknown
+// osReleasePath and archReleasePath are variables only so the end-to-end
+// tests can link a binary against fixtures (-ldflags -X) and run on a CI
+// machine that isn't Arch.
+var (
+	osReleasePath = "/etc/os-release"
+	// archReleasePath is an empty marker file from Arch's `filesystem`
+	// package. It covers derivatives whose os-release has no ID_LIKE=arch.
+	archReleasePath = "/etc/arch-release"
 )
 
-func (d Distro) String() string {
-	switch d {
-	case Arch:
-		return "arch"
-	case Kali:
-		return "kali"
-	case Parrot:
-		return "parrot"
-	case Debian:
-		return "debian"
-	default:
-		return "unknown"
-	}
+// ErrUnsupported is returned by Check on anything that isn't Arch-based.
+var ErrUnsupported = errors.New("unsupported distro")
+
+// Check returns nil on Arch and Arch-based systems, and otherwise an error
+// (wrapping ErrUnsupported) that names the detected system.
+func Check() error {
+	return check(osReleasePath, archReleasePath)
 }
 
-//nolint:errcheck
-func Detect() Distro {
-	f, err := os.Open("/etc/os-release")
-	if err != nil {
-		return Unknown
+func check(osRelease, archRelease string) error {
+	fields := map[string]string{}
+	f, err := os.Open(osRelease)
+	switch {
+	case err == nil:
+		defer f.Close() //nolint:errcheck
+		fields = parseFields(f)
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("detecting the distro: %w", err)
 	}
-	defer f.Close()
-	return detectFrom(f)
-}
 
-func detectFrom(r io.Reader) Distro {
-	fields := parseFields(r)
-	return classify(
-		strings.ToLower(fields["ID"]),
-		strings.ToLower(fields["ID_LIKE"]),
-	)
+	if isArch(fields["ID"], fields["ID_LIKE"]) {
+		return nil
+	}
+	if _, err := os.Stat(archRelease); err == nil {
+		return nil
+	}
+
+	name := fields["PRETTY_NAME"]
+	if name == "" {
+		name = fields["ID"]
+	}
+	if name == "" {
+		name = "an unknown system"
+	}
+	return fmt.Errorf("%w: this is %s, and berserk only supports Arch Linux and Arch-based distros", ErrUnsupported, name)
 }
 
 func parseFields(r io.Reader) map[string]string {
 	fields := map[string]string{}
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
-		line := scanner.Text()
-		parts := strings.SplitN(line, "=", 2)
-		if len(parts) == 2 {
-			key := strings.TrimSpace(parts[0])
-			val := strings.Trim(strings.TrimSpace(parts[1]), `"`)
-			fields[key] = val
+		key, val, ok := strings.Cut(scanner.Text(), "=")
+		if !ok {
+			continue
 		}
+		fields[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(val), `"'`)
 	}
 	return fields
 }
 
-func classify(id, idLike string) Distro {
-	switch {
-	case id == "arch" || id == "berserkarch" || strings.Contains(idLike, "arch"):
-		return Arch
-	case id == "kali":
-		return Kali
-	case id == "parrot":
-		return Parrot
-	case id == "debian" || strings.Contains(idLike, "debian"):
-		return Debian
-	default:
-		return Unknown
-	}
-}
-
-// parseAndClassify is used by tests to classify os-release content directly.
-func parseAndClassify(content string) Distro {
-	return detectFrom(strings.NewReader(content))
+func isArch(id, idLike string) bool {
+	id = strings.ToLower(id)
+	return id == "arch" || id == "berserkarch" ||
+		slices.Contains(strings.Fields(strings.ToLower(idLike)), "arch")
 }

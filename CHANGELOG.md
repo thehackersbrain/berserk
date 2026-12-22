@@ -4,6 +4,21 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
+## v0.3.0
+
+### 💥 Breaking Changes
+
+- berserk runs only on Arch Linux and Arch-based distros. On anything else every command except `--help` and `--version` stops with an error that names the detected system. v0.2.7 is the last release that ran on Kali, Parrot and Debian.
+- The apt code is gone. The catalog fields `debian_package` and `depends.debian` are ignored, so catalogs that still have them load as before.
+
+### ✨ Features
+
+- `berserk self-update` no longer overwrites a binary that a pacman package owns. It downloads nothing and offers to run `sudo pacman -Syu` instead. It always asks first, even with `--yes`, and only prints the command when there's no terminal. Binaries pacman doesn't own (`make install`, `go install`) still get the latest GitHub release. Symlinks are resolved before the check, and if the check itself fails, nothing is replaced.
+
+### 🔧 Internal
+
+- Arch-based distros are recognised by `ID`, `ID_LIKE` or `/etc/arch-release`, so derivatives without `ID_LIKE=arch` work too.
+
 ## v0.2.7
 
 ### ✨ Features

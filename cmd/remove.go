@@ -16,7 +16,7 @@ var removeCmd = &cobra.Command{
 	Short: "Remove one or more installed tools",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		reg, d, opts, err := loadContext()
+		reg, opts, err := loadContext()
 		if err != nil {
 			return err
 		}
@@ -34,20 +34,13 @@ var removeCmd = &cobra.Command{
 			}
 		}
 
-		backend := installer.SystemBackend(d)
-
 		var failed int
 		for _, name := range args {
 			t, ok := reg.FindTool(name)
 			isFallback := false
 			if !ok {
-				if backend == "" {
-					printWarn("unknown tool: %s, skipping", name)
-					failed++
-					continue
-				}
 				printInfo("%s not found in Berserk Registry", name)
-				printInfo("Falling back to %s backend", backend)
+				printInfo("Falling back to pacman backend")
 				synthetic := registry.Tool{Name: name, Installer: "system"}
 				t = &synthetic
 				isFallback = true
@@ -63,7 +56,7 @@ var removeCmd = &cobra.Command{
 			}
 
 			printProgress("Removing %s...", t.Name)
-			if err := installer.Remove(*t, d, opts); err != nil {
+			if err := installer.Remove(*t, opts); err != nil {
 				printWarn("failed to remove %s: %v", t.Name, err)
 				failed++
 				continue

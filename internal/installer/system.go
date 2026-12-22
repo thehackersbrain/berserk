@@ -1,65 +1,38 @@
 package installer
 
-import (
-	"fmt"
+import "github.com/thehackersbrain/berserk/internal/registry"
 
-	"github.com/thehackersbrain/berserk/internal/distro"
-	"github.com/thehackersbrain/berserk/internal/registry"
-)
-
-func System(tool registry.Tool, d distro.Distro, assumeYes bool) error {
-	switch d {
-	case distro.Arch:
-		pkg := tool.ArchPackage
-		if pkg == "" {
-			pkg = tool.Name
-		}
-		args := []string{"pacman", "-S", "--needed"}
-		if assumeYes {
-			args = append(args, "--noconfirm")
-		}
-		args = append(args, pkg)
-		return runPkgMgrCmd(assumeYes, args...)
-	case distro.Kali, distro.Parrot, distro.Debian:
-		pkg := tool.DebianPackage
-		if pkg == "" {
-			pkg = tool.Name
-		}
-		args := []string{"apt", "install"}
-		if assumeYes {
-			args = append(args, "-y")
-		}
-		args = append(args, pkg)
-		return runPkgMgrCmd(assumeYes, args...)
-	default:
-		return fmt.Errorf("system installer: unsupported distro %s", d)
+// systemPkg is the pacman package for a `system` tool: arch_package, or the
+// tool's own name when that's unset.
+func systemPkg(tool registry.Tool) string {
+	if tool.ArchPackage != "" {
+		return tool.ArchPackage
 	}
+	return tool.Name
+}
+
+func System(tool registry.Tool, assumeYes bool) error {
+	return runPacman(assumeYes, []string{"-S", "--needed"}, systemPkg(tool))
 }
 
 // SystemUpdate makes `berserk update <system-tool>` actually pull a newer
-// version: on Arch we refresh + upgrade just that package via `pacman -Syu`;
-// on Debian-family distros we refresh the apt index once per process, then
-// re-run the install (apt upgrades in place when the index has a newer
-// version).
-func SystemUpdate(tool registry.Tool, d distro.Distro, assumeYes bool) error {
-	switch d {
-	case distro.Arch:
-		pkg := tool.ArchPackage
-		if pkg == "" {
-			pkg = tool.Name
-		}
-		args := []string{"pacman", "-Syu"}
-		if assumeYes {
-			args = append(args, "--noconfirm")
-		}
-		args = append(args, pkg)
-		return runPkgMgrCmd(assumeYes, args...)
-	case distro.Kali, distro.Parrot, distro.Debian:
-		if err := ensureAptIndex(assumeYes); err != nil {
-			return fmt.Errorf("refreshing apt index: %w", err)
-		}
-		return System(tool, d, assumeYes)
-	default:
-		return fmt.Errorf("system installer: unsupported distro %s", d)
+// version. It's a full `pacman -Syu`: refreshing the db for one package alone
+// would be a partial upgrade, which Arch doesn't support.
+func SystemUpdate(tool registry.Tool, assumeYes bool) error {
+	return runPacman(assumeYes, []string{"-Syu"}, systemPkg(tool))
+}
+
+// SystemRemove uninstalls a `system` tool. -Rns also removes dependencies
+// nothing else needs (-s) and skips saving backup copies of the package's
+// config files (-n).
+func SystemRemove(tool registry.Tool, assumeYes bool) error {
+	return runPacman(assumeYes, []string{"-Rns"}, systemPkg(tool))
+}
+
+func runPacman(assumeYes bool, op []string, pkgs ...string) error {
+	args := append([]string{"pacman"}, op...)
+	if assumeYes {
+		args = append(args, "--noconfirm")
 	}
+	return runPkgMgrCmd(assumeYes, append(args, pkgs...)...)
 }

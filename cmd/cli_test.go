@@ -17,7 +17,7 @@ import (
 	"testing"
 )
 
-var bkBin string
+var bkBin, bkKaliBin string
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "berserk-cli-test-")
@@ -26,15 +26,31 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	bkBin = filepath.Join(dir, "berserk")
-	build := exec.Command("go", "build", "-o", bkBin, "..")
+	// berserk only runs on Arch-based systems, but CI isn't one: link the test
+	// binary against an Arch os-release, and a second one against Kali's.
+	bkKaliBin = filepath.Join(dir, "berserk-kali")
+	buildFor(dir, bkBin, "ID=arch\n")
+	buildFor(dir, bkKaliBin, "PRETTY_NAME=\"Kali GNU/Linux Rolling\"\nID=kali\nID_LIKE=debian\n")
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func buildFor(dir, bin, osRelease string) {
+	osReleasePath := bin + ".os-release"
+	if err := os.WriteFile(osReleasePath, []byte(osRelease), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	const pkg = "github.com/thehackersbrain/berserk/internal/distro"
+	ldflags := fmt.Sprintf("-X %s.osReleasePath=%s -X %s.archReleasePath=%s",
+		pkg, osReleasePath, pkg, filepath.Join(dir, "no-arch-release"))
+	build := exec.Command("go", "build", "-ldflags", ldflags, "-o", bin, "..")
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "building berserk:", err)
 		os.Exit(1)
 	}
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
 }
 
 const baseCategories = `categories:
