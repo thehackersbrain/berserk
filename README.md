@@ -102,7 +102,7 @@ docker_data_dir: ~/berserk              # default: ~/berserk
 Global flags that aren't in `config.yaml`:
 
 - `--config <dir>` — override the config directory (default `/usr/share/berserk`).
-- `--yes` / `-y` — auto-confirm pacman prompts (`--noconfirm`). Off by default so pacman can still prompt on conflicts. `self-update` always asks before a system update, even with `-y`.
+- `--yes` / `-y` — auto-confirm pacman prompts (`--noconfirm`). Off by default so pacman can still prompt on conflicts. AUR packages always ask, even with `-y`. `self-update` always asks before a system update, even with `-y`.
 - `NO_COLOR=1` — disable ANSI colors (env var).
 
 ## Quick start
@@ -115,7 +115,7 @@ berserk list -d                # browse the Docker container catalog
 berserk install --profile ad-attacks
 berserk install -c recon,web   # every tool tagged recon or web
 berserk install nuclei httpx ffuf
-berserk update                 # update everything via every backend
+berserk update                 # full update: news, pacman -Syu, AUR, then your tools
 berserk install nxc            # aliases supported (nxc → netexec)
 
 berserk run kali-cli                       # run a container (replaces process via syscall.Exec)
@@ -128,14 +128,16 @@ berserk --docker-clean                     # nuke all containers/images + ~/bers
 ## Usage
 
 ```
-berserk install [tool...]            install tools by name
+berserk install [tool...]            install by name: the catalog first, then pacman's repos, then the AUR
+                                     (AUR packages always ask first; --no-aur leaves the AUR out)
 berserk install --profile <name>     install all tools in a profile
 berserk install -c <cat>[,<cat>...]  install all tools in one or more categories (--category)
 berserk install --all                install everything
 berserk install --dry-run ...        preview without installing
 berserk update [tool...]             update specific tools
 berserk update --profile <name>      update a profile
-berserk update                       fire all backend updaters in parallel
+berserk update                       full update: news, `pacman -Syu`, AUR (--no-aur skips it), then your tools
+berserk update --tools               only the tools berserk installed, not the system
 berserk remove <tool>                remove a tool
 berserk list [-p] [-c] [-d]          list tools, profiles (-p), categories (-c), or Docker containers (-d)
 berserk search [query] [filters]     ranked search across name/alias/category/desc + Docker containers by name
@@ -299,9 +301,33 @@ puts a binary on PATH. The state file is the sole source of truth for them.
 Repos cloned manually into `/opt/berserk` before berserk knew about them
 will not appear as installed until berserk installs them itself.
 
+## Installing from the AUR
+
+A name that isn't in the catalog is looked up in pacman's repos, then in the AUR.
+AUR packages are user-submitted and nobody reviews them, so berserk shows the
+maintainer, votes and last update and asks before each one, even with `--yes`.
+[paru](https://github.com/Morganamilo/paru) then shows the PKGBUILD and builds it
+as your user. berserk refuses to build AUR packages as root.
+
+## Config refresh at login
+
+qt5ct and qt6ct keep their whole config in your home, so new defaults from a
+package never reach it. The berserk package runs `berserk refresh-configs` at
+login: if your copy is still the unedited default, it follows the new one. A file
+you've edited is never touched. To turn it off:
+`systemctl --user mask berserk-refresh-configs`.
+
 ## How update works
 
-`berserk update` (no args) fires every backend updater in parallel:
+`berserk update` (no args) updates everything, in this order:
+
+1. Shows Arch Linux and Berserk Arch news since the last update, and lets you stop there.
+2. Runs `sudo pacman -Syu`. If it fails or you cancel it, the update stops here.
+3. Lists AUR updates and asks before handing them to `paru -Sua`. This always asks,
+   even with `--yes`; without a terminal they are only listed. `--no-aur` skips it.
+4. Updates the tools berserk installed.
+
+`berserk update --tools` runs only step 4, which fires every backend updater in parallel:
 
 - `pipx upgrade-all`
 - `cargo install-update -a` (requires the `cargo-install-update` crate; `berserk doctor` will install it)

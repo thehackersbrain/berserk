@@ -15,6 +15,8 @@ var (
 	updateProfile string
 	updateDryRun  bool
 	updateBackend string
+	updateTools   bool
+	updateNoAUR   bool
 )
 
 var validUpdateBackends = map[string]bool{
@@ -23,7 +25,16 @@ var validUpdateBackends = map[string]bool{
 
 var updateCmd = &cobra.Command{
 	Use:   "update [tool...]",
-	Short: "Update tools to latest versions",
+	Short: "Update the whole system and your tools",
+	Long: `Without arguments, update everything:
+
+  1. show Arch and Berserk Arch news since the last update
+  2. sudo pacman -Syu
+  3. AUR packages, through paru (always asks, even with --yes)
+  4. tools installed by berserk (pipx, cargo, npm, go, gem, git)
+
+--tools runs only the last step. With tool names, --profile or --backend, only
+those tools are updated.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if updateBackend != "" && !validUpdateBackends[updateBackend] {
 			return fmt.Errorf("unknown backend %q (expected one of: pipx, cargo, npm, go, gem, git)", updateBackend)
@@ -38,6 +49,11 @@ var updateCmd = &cobra.Command{
 		// one over the other would mask user intent.
 		if updateProfile != "" && len(args) > 0 {
 			return fmt.Errorf("--profile and explicit tool names are mutually exclusive")
+		}
+
+		selected := len(args) > 0 || updateProfile != "" || updateBackend != ""
+		if selected && (updateTools || updateNoAUR) {
+			return fmt.Errorf("--tools and --no-aur only apply to the full update")
 		}
 
 		reg, opts, err := loadContext()
@@ -80,11 +96,29 @@ var updateCmd = &cobra.Command{
 			}
 			failed.Store(updateAll(tools, opts, reg.Config.Parallel))
 		default:
+			if updateBackend == "" && !updateTools {
+				// A failed or cancelled system update stops here: AUR
+				// packages must be built against an up-to-date system.
+				ok, err := updateSystem(opts)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					printInfo("Nothing was updated.")
+					return nil
+				}
+				if !updateNoAUR {
+					if err := updateAUR(opts.DryRun); err != nil {
+						printWarn("AUR updates: %v", err)
+						failed.Add(1)
+					}
+				}
+			}
 			if !opts.DryRun {
 				installer.SudoKeepAlive()
-				printProgress("Updating all backends...")
+				printProgress("Updating tools...")
 			}
-			failed.Store(updateAllBackends(reg, opts, updateBackend))
+			failed.Add(updateAllBackends(reg, opts, updateBackend))
 		}
 
 		if n := failed.Load(); n > 0 {
@@ -332,6 +366,8 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool) int
 func init() {
 	updateCmd.Flags().StringVarP(&updateProfile, "profile", "p", "", "update all tools in a profile")
 	updateCmd.Flags().StringVarP(&updateBackend, "backend", "b", "", "only update a specific backend (pipx, cargo, npm, go, gem, git)")
+	updateCmd.Flags().BoolVar(&updateTools, "tools", false, "only update tools installed by berserk, not the system")
+	updateCmd.Flags().BoolVar(&updateNoAUR, "no-aur", false, "leave AUR packages out of the full update")
 	updateCmd.Flags().BoolVar(&updateDryRun, "dry-run", false, "show what would be updated without doing it")
 	rootCmd.AddCommand(updateCmd)
 }

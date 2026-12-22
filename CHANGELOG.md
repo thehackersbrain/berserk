@@ -4,6 +4,19 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
+## v0.4.0
+
+### 💥 Breaking Changes
+
+- `berserk update` without arguments now updates the whole system: news, `sudo pacman -Syu`, AUR packages, then the tools berserk installed. `berserk update --tools` does what it did before.
+
+### ✨ Features
+
+- `berserk install` looks for names that aren't in the catalog in pacman's repos, then in the AUR. Every name is checked before anything is installed.
+- AUR packages are built by `paru`, as your user and never as root. berserk shows who maintains the package and always asks first, even with `--yes`; without a terminal it refuses. `--no-aur` leaves the AUR out.
+- Before a full update, berserk shows Arch Linux and Berserk Arch news since the last one. A feed that can't be read doesn't hold the update back.
+- New at login (from the berserk package): unedited copies of the qt5ct and qt6ct configs follow the system's new defaults. Edited files are never touched.
+
 ## v0.3.0
 
 ### 💥 Breaking Changes

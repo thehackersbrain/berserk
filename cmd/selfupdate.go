@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 const berserkRepo = "thehackersbrain/berserk"
@@ -45,7 +43,7 @@ latest GitHub release.`,
 		return selfUpdater{
 			owner:       pacmanOwner,
 			interactive: isInteractive(),
-			in:          os.Stdin,
+			in:          promptIn,
 			sysUpdate:   func() error { return fixRunner{}.run("sudo", "pacman", "-Syu") },
 			download:    downloadSelf,
 		}.run(exe)
@@ -84,20 +82,11 @@ func (u selfUpdater) run(exe string) error {
 	if !u.interactive {
 		return nil
 	}
-	fmt.Print("Run it now? This updates the whole system. [y/N] ")
-	resp, _ := bufio.NewReader(u.in).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(resp)) {
-	case "y", "yes":
+	if confirm(u.in, "Run it now? This updates the whole system.", false) {
 		return u.sysUpdate()
 	}
 	printInfo("Nothing was updated.")
 	return nil
-}
-
-// isInteractive reports whether there's a terminal to ask on. It uses a real
-// TTY check: /dev/null is a character device too.
-func isInteractive() bool {
-	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
 // pacmanOwner returns the package that owns path, or "" when none does. Any

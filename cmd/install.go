@@ -2,11 +2,14 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/aur"
 	"github.com/thehackersbrain/berserk/internal/conflict"
 	"github.com/thehackersbrain/berserk/internal/installer"
 	"github.com/thehackersbrain/berserk/internal/registry"
@@ -18,6 +21,7 @@ var (
 	installCategories []string
 	installAll        bool
 	installDryRun     bool
+	installNoAUR      bool
 )
 
 // installItem wraps a tool with provenance: registry hits flow through
@@ -26,11 +30,17 @@ var (
 type installItem struct {
 	tool     registry.Tool
 	fallback bool
+	aur      *aur.Package // set when it comes from the AUR
 }
 
 var installCmd = &cobra.Command{
 	Use:   "install [tool...]",
 	Short: "Install one or more tools",
+	Long: `Install tools from the berserk catalog.
+
+Names that aren't in the catalog are looked up in pacman's repos, then in the
+AUR. AUR packages are built by paru as your user, never as root, and always ask
+first, even with --yes.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// --all, --profile and --category are already mutually exclusive via cobra.
 		// Catch the orthogonal case: positional args alongside either
@@ -85,7 +95,17 @@ var installCmd = &cobra.Command{
 			}
 			items = toItems(reg.ToolsForCategories(cats))
 		case len(args) > 0:
-			items = resolveInstallArgs(args, reg)
+			items, err = resolveInstallArgs(args, reg, installNoAUR)
+			if err != nil {
+				return err
+			}
+			items, err = confirmAURItems(items, installDryRun)
+			if err != nil {
+				return err
+			}
+			if len(items) == 0 {
+				return nil
+			}
 		default:
 			return fmt.Errorf("no tools specified — pass tool names, --profile, --category, or --all")
 		}
@@ -104,23 +124,90 @@ var installCmd = &cobra.Command{
 	},
 }
 
-// resolveInstallArgs maps user-provided names to install items, falling back
-// to pacman for names absent from the registry.
-func resolveInstallArgs(args []string, reg *registry.Registry) []installItem {
+// pkgNameRE matches pacman package names, optionally as repo/name. The names
+// end up on command lines, so nothing that could pass for a flag gets through.
+var pkgNameRE = regexp.MustCompile(`^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*(/[A-Za-z0-9@_+][A-Za-z0-9@._+-]*)?$`)
+
+// resolveInstallArgs maps names to install items: the catalog first, then
+// pacman's repos, then the AUR. Everything is looked up before anything is
+// installed, so a typo doesn't strand the user halfway.
+func resolveInstallArgs(args []string, reg *registry.Registry, noAUR bool) ([]installItem, error) {
 	var items []installItem
+	var missing []string
 	for _, name := range args {
 		if t, ok := reg.FindTool(name); ok {
 			items = append(items, installItem{tool: *t})
 			continue
 		}
-		printInfo("%s not found in Berserk Registry", name)
-		printInfo("Falling back to pacman backend")
+		if !pkgNameRE.MatchString(name) {
+			return nil, fmt.Errorf("%q is not a valid package name", name)
+		}
+		ok, err := installer.InRepos(name)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			missing = append(missing, name)
+			continue
+		}
+		printInfo("%s isn't in the berserk catalog; installing it with pacman", name)
 		items = append(items, installItem{
 			tool:     registry.Tool{Name: name, Installer: "system"},
 			fallback: true,
 		})
 	}
-	return items
+	if len(missing) == 0 {
+		return items, nil
+	}
+	if noAUR {
+		return nil, fmt.Errorf("not in the berserk catalog or pacman's repos: %s", strings.Join(missing, ", "))
+	}
+
+	found, err := aur.Lookup(missing)
+	if err != nil {
+		return nil, fmt.Errorf("not in the berserk catalog or pacman's repos: %s; %w", strings.Join(missing, ", "), err)
+	}
+	var unknown []string
+	for _, name := range missing {
+		p, ok := found[name]
+		if !ok {
+			unknown = append(unknown, name)
+			continue
+		}
+		items = append(items, installItem{
+			tool:     registry.Tool{Name: name, Installer: "aur"},
+			fallback: true,
+			aur:      &p,
+		})
+	}
+	if len(unknown) > 0 {
+		return nil, fmt.Errorf("not in the berserk catalog, pacman's repos or the AUR: %s", strings.Join(unknown, ", "))
+	}
+	return items, nil
+}
+
+// confirmAURItems asks about each AUR item and drops the declined ones.
+func confirmAURItems(items []installItem, dryRun bool) ([]installItem, error) {
+	if dryRun || !slices.ContainsFunc(items, func(it installItem) bool { return it.aur != nil }) {
+		return items, nil
+	}
+	if err := checkParu(); err != nil {
+		return nil, err
+	}
+	var kept []installItem
+	for _, it := range items {
+		if it.aur != nil {
+			if !isInteractive() {
+				return nil, fmt.Errorf("%s is only in the AUR, which always asks first, and there's no terminal here; run: paru -S --aur %s", it.tool.Name, it.tool.Name)
+			}
+			if !confirmAUR(*it.aur) {
+				printInfo("Skipped %s", it.tool.Name)
+				continue
+			}
+		}
+		kept = append(kept, it)
+	}
+	return kept, nil
 }
 
 func toItems(tools []registry.Tool) []installItem {
@@ -151,6 +238,15 @@ func runInstalls(items []installItem, opts installer.Options, parallel bool, st 
 		}
 	}
 
+	// AUR builds ask questions of their own, so they run one at a time, last.
+	var aurItems []installItem
+	items = slices.DeleteFunc(slices.Clone(items), func(it installItem) bool {
+		if it.aur != nil {
+			aurItems = append(aurItems, it)
+		}
+		return it.aur != nil
+	})
+
 	if !parallel || len(items) == 1 {
 		for _, it := range items {
 			doOne(it)
@@ -165,6 +261,9 @@ func runInstalls(items []installItem, opts installer.Options, parallel bool, st 
 			}(it)
 		}
 		wg.Wait()
+	}
+	for _, it := range aurItems {
+		doOne(it)
 	}
 
 	if n := failed.Load(); n > 0 {
@@ -194,15 +293,25 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 	// falsely imply the tool actually got installed.
 	if !opts.DryRun {
 		printMu.Lock()
-		if it.fallback {
-			printInfo("Installing %s (system fallback)...", t.Name)
+		if it.aur != nil {
+			printInfo("Installing %s (AUR)...", t.Name)
+		} else if it.fallback {
+			printInfo("Installing %s (pacman)...", t.Name)
 		} else {
 			printInfo("Installing %s (%s)...", t.Name, t.Installer)
 		}
 		printMu.Unlock()
 	}
 
-	if err := installer.Install(t, opts); err != nil {
+	if it.aur != nil {
+		if opts.DryRun {
+			fmt.Printf("[dry-run] would install %s from the AUR with paru, after asking\n", t.Name)
+			return nil
+		}
+		if err := installAUR(t.Name); err != nil {
+			return err
+		}
+	} else if err := installer.Install(t, opts); err != nil {
 		return err
 	}
 
@@ -240,6 +349,7 @@ func normalizeCategories(in []string) []string {
 }
 
 func init() {
+	installCmd.Flags().BoolVar(&installNoAUR, "no-aur", false, "don't look in the AUR for names that aren't in the catalog or pacman's repos")
 	installCmd.Flags().StringVarP(&installProfile, "profile", "p", "", "install all tools in a profile")
 	installCmd.Flags().StringSliceVarP(&installCategories, "category", "c", nil, "install all tools in one or more categories")
 	installCmd.Flags().BoolVar(&installAll, "all", false, "install all tools")

@@ -1,6 +1,13 @@
 package installer
 
-import "github.com/thehackersbrain/berserk/internal/registry"
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+
+	"github.com/thehackersbrain/berserk/internal/registry"
+)
 
 // systemPkg is the pacman package for a `system` tool: arch_package, or the
 // tool's own name when that's unset.
@@ -22,11 +29,32 @@ func SystemUpdate(tool registry.Tool, assumeYes bool) error {
 	return runPacman(assumeYes, []string{"-Syu"}, systemPkg(tool))
 }
 
+// SystemUpgrade updates every pacman package.
+func SystemUpgrade(assumeYes bool) error {
+	return runPacman(assumeYes, []string{"-Syu"})
+}
+
 // SystemRemove uninstalls a `system` tool. -Rns also removes dependencies
 // nothing else needs (-s) and skips saving backup copies of the package's
 // config files (-n).
 func SystemRemove(tool registry.Tool, assumeYes bool) error {
 	return runPacman(assumeYes, []string{"-Rns"}, systemPkg(tool))
+}
+
+// InRepos reports whether pacman can install name: a package, a group, or
+// something a package provides.
+func InRepos(name string) (bool, error) {
+	// -dd: only the name matters here, not its dependencies.
+	c := exec.Command("pacman", "-Spdd", "--print-format", "%n", "--", name)
+	c.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := c.CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	if strings.Contains(string(out), "target not found") {
+		return false, nil
+	}
+	return false, fmt.Errorf("looking up %s with pacman: %w: %s", name, err, strings.TrimSpace(string(out)))
 }
 
 func runPacman(assumeYes bool, op []string, pkgs ...string) error {

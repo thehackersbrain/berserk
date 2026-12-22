@@ -11,6 +11,9 @@ import (
 // Verbose controls whether commands are echoed to stderr before running.
 var Verbose bool
 
+// RunCmd runs a command attached to the terminal.
+func RunCmd(name string, args ...string) error { return runCmd(name, args...) }
+
 func runCmd(name string, args ...string) error {
 	if Verbose {
 		fmt.Fprintf(os.Stderr, "  $ %s %s\n", name, strings.Join(args, " "))
