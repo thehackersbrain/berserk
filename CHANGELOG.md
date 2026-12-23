@@ -4,6 +4,12 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
+## v0.5.0
+
+### ✨ Features
+
+- `berserk testing enable` and `berserk testing disable` turn the opt-in `berserkarch-testing` repo on and off; `berserk testing` shows which it is. It needs `berserk-mirrorlist` 0.4.0. Enabling checks that pacman really puts the repo above `berserkarch-core`, and undoes itself if not.
+
 ## v0.4.1
 
 ### 🔧 Internal

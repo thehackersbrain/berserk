@@ -156,6 +156,7 @@ berserk doctor                       verify all backends, fix PATH, install help
                                      also reports a stale pacman lock and the Berserk Arch signing key
 berserk fix --db-lck                 remove a stale /var/lib/pacman/db.lck (refused while pacman runs)
 berserk fix --keyring                rebuild pacman's keyring and trust the Berserk Arch key (-g/--gpg alias; -n = dry run)
+berserk testing [enable|disable]     turn the opt-in testing repo on or off (no argument = status; -n = dry run)
 berserk self-update                  update berserk itself: offers `sudo pacman -Syu` when a pacman package owns it,
                                      otherwise downloads the latest GitHub release
 berserk --docker-clean               stop all containers, rmi all images, prune, delete ~/berserk/{docker,containers}
