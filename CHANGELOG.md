@@ -4,6 +4,35 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
+## v0.6.0
+
+"Installed" now means the tool really is installed.
+
+### 💥 Breaking Changes
+
+- npm tools go in `~/.local` instead of `/usr`, and need no `sudo`. Copies that older versions put in `/usr` move over at the next `berserk update`: the new copy is installed first, then the old one is removed. Copies that belong to a pacman package, such as `extra/gemini-cli`, are left alone.
+- `berserk update` updates only the npm tools berserk installed. It used to run `sudo npm update -g`, which also changed pacman's own npm packages.
+- The steps of a `custom` tool run in one bash, with `set -eo pipefail`. Variables and `cd` carry over from step to step. A step fails at its first failing command, also inside a pipe, unless it handles the failure itself.
+
+### ✨ Features
+
+- Catalog entries can list the commands they install in `bins`. If one is missing after the install, the install fails and isn't recorded. If your shell wouldn't find a command, or would run another copy first, berserk says so.
+- A catalog can ask for a newer berserk, with `min_berserk` in `catalog.yaml`. An older berserk then says to update it first, instead of failing on entries it doesn't understand.
+
+### 🐛 Bug Fixes
+
+- The install scripts of npm tools run. npm 12 skips them and only warns, so `gemini-cli` was reported as installed with parts of it missing.
+- `berserk remove` works for npm tools.
+- A failed download piped into a shell (`curl ... | bash`) no longer counts as installed.
+- Shell variables in `custom` steps reach the shell. berserk used to replace `$dir`, `$?` or awk's `$2` with nothing. Only `config.yaml` is still expanded.
+- `berserk update` still updates the system and the AUR when the catalog is missing, broken or too new, then reports that the tools weren't updated. `berserk self-update` no longer needs the catalog either.
+- The usage text is shown only for wrong flags or arguments, not after every error.
+- `berserk doctor` checks `~/.local/bin` for npm, where berserk's npm tools are.
+
+### 🔧 Internal
+
+- End-to-end tests install, update and remove with every backend against stand-ins for the system's commands and GitHub. CI also runs on `testing`.
+
 ## v0.5.0
 
 ### ✨ Features

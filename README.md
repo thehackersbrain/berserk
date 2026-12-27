@@ -55,6 +55,7 @@ sudo pacman -Syy rust cargo nodejs npm ruby git python-pipx go pkgconf openssl b
 - `config.yaml` — runtime knobs (see [Configuration](#configuration))
 - `profiles.yaml` — declarations of available profiles
 - `categories.yaml` — declarations of available categories
+- `catalog.yaml` — optional; `min_berserk: 0.8.0` is the oldest berserk that can use this catalog. An older one stops and asks to be updated first
 - `packages/*.yaml` — tool catalog entries (any number of files, all merged)
 - `containers/*.yaml` — Docker container catalog (for `berserk run` and `berserk list -d`)
 
@@ -82,7 +83,8 @@ to get the current catalog.
 
 `config.yaml` is a single flat-keyed YAML file (no `config:` wrapper) read
 from the config dir on every invocation. Every key is optional — omitted
-keys fall back to the defaults below.
+keys fall back to the defaults below. Environment variables such as
+`$GITHUB_TOKEN` are expanded in this file, but not in the catalog files.
 
 ```yaml
 # config.yaml
@@ -98,7 +100,7 @@ docker_data_dir: ~/berserk              # default: ~/berserk
 | `github_token` | string | `""` | Auth token used by the `binary` installer's GitHub Release downloader (raises the unauthenticated 60 req/h rate limit). `$GITHUB_TOKEN` in the env overrides this — convenient for CI without leaking the token into config files. |
 | `install_dir` | string | `/usr/local/bin` | Where the `binary` installer drops downloaded executables. Needs write access (berserk shells out to `sudo install` when the dir isn't user-writable). |
 | `parallel` | bool | `false` | Fan out per-tool install/update across goroutines. `pacman` calls are still serialized through a single mutex — only the lookup/download/extract phases parallelize. |
-| `verbose` | bool | `false` | Stream the underlying installer command's stdout/stderr to your terminal instead of capturing it. Useful when an install fails and you need to see what `pipx`/`cargo`/`go install` actually said. |
+| `verbose` | bool | `false` | Print each command (`pipx install ...`, `cargo install ...`) before running it. The output of the commands themselves is always shown. |
 | `docker_data_dir` | string | `~/berserk` | Root directory for container volume mounts. The container catalog references `~/btweak/{containers,docker}/...` paths (the Python predecessor's layout); berserk rewrites the `~/btweak/` prefix to `<docker_data_dir>/` at runtime. Set this to relocate persistent container data — e.g. to a non-home volume or shared mount. Leading `~/` is expanded against `$HOME`; absolute paths are used as-is. `berserk --docker-clean` deletes `<docker_data_dir>/{docker,containers}`. |
 
 Global flags that aren't in `config.yaml`:
@@ -140,7 +142,7 @@ berserk update [tool...]             update specific tools
 berserk update --profile <name>      update a profile
 berserk update                       full update: news, `pacman -Syu`, AUR (--no-aur skips it), then your tools
 berserk update --tools               only the tools berserk installed, not the system
-berserk remove <tool>                remove a tool
+berserk remove <tool>                remove a tool (not `custom` ones, which have to be removed by hand)
 berserk list [-p] [-c] [-d]          list tools, profiles (-p), categories (-c), or Docker containers (-d)
 berserk search [query] [filters]     ranked search across name/alias/category/desc + Docker containers by name
                   [-c CAT]             filter tools and Docker containers by category (exact, case-insensitive)
@@ -215,12 +217,13 @@ Edit any tool yaml file under `packages/` in your config dir (`packages/tools.ya
 | `go`      | `repo` or `package`                                | `repo: projectdiscovery/nuclei/v3/cmd/nuclei`                  |
 | `cargo`   | (`package` defaults)                               | `package: rustscan`                                            |
 | `gem`     | (`package` defaults)                               | `package: evil-winrm`                                          |
-| `npm`     | (`package` defaults)                               | `package: <pkg>`                                               |
+| `npm`     | (`package` defaults)                               | `package: "@openai/codex@latest"`                              |
 | `binary`  | `repo` + `asset_pattern`                           | `repo: BishopFox/sliver`, `asset_pattern: sliver-client_linux` |
 | `system`  | `arch_package` (default: name)                     |                                                                |
 | `git`     | `repo`                                             | `repo: flangvik/SharpCollection`                               |
+| `custom`  | `steps`                                            | see [custom steps](#custom-steps)                              |
 
-Optional fields: `description`, `category` (list, must exist in categories.yaml), `profiles` (list, must exist in profiles.yaml), `aliases` (list), `python_version` (pipx-only), `branch` (git-only, defaults to repo default branch), `entry_scripts` (git-only, list of script filenames to expose as shims), `runtime` (git-only, required when `entry_scripts` is set; currently `python`), `pip_deps` (git-only, explicit pip packages — additive with `requirements.txt`), `depends` (`arch: [...]`, pacman packages to install first). The older `debian_package` and `depends.debian` fields are ignored.
+Optional fields: `description`, `category` (list, must exist in categories.yaml), `profiles` (list, must exist in profiles.yaml), `aliases` (list), `python_version` (pipx-only), `branch` (git-only, defaults to repo default branch), `entry_scripts` (git-only, list of script filenames to expose as shims), `runtime` (git-only, required when `entry_scripts` is set; currently `python`), `pip_deps` (git-only, explicit pip packages — additive with `requirements.txt`), `depends` (`arch: [...]`, pacman packages to install first), `bins` (list of the commands the tool installs, see [below](#checking-the-result)). The older `debian_package` and `depends.debian` fields are ignored.
 
 #### git + Python script tools
 
@@ -244,6 +247,31 @@ For repos that are bare Python scripts rather than installable packages, set `en
 ```
 
 Each script gets its own shim: `gettgtpkinit.py` → `/opt/berserk/bin/gettgtpkinit`. `berserk doctor` creates `/opt/berserk/bin` and adds it to `PATH`. On `berserk update <name>`, deps are refreshed inside the existing venv. On `berserk remove <name>`, the clone, venv, and all shims are removed.
+
+#### npm tools
+
+npm tools are installed in `~/.local`, without root, so they stay out of pacman's `/usr`. Their install scripts always run: npm 12 skips them by default, which leaves some tools without parts they need.
+
+#### custom steps
+
+`steps` is a list of shell commands for tools no other installer can handle:
+
+```yaml
+- name: mytool
+  installer: custom
+  steps:
+    - dir=$(mktemp -d)
+    - curl -fsSL https://example.com/mytool.tar.gz | tar -xz -C "$dir"
+    - sudo install -m 755 "$dir/mytool" /usr/local/bin/mytool
+    - rm -rf "$dir"
+  bins: [mytool]
+```
+
+All steps run in one bash, so variables, functions and `cd` carry over to the next step. The first command that fails stops the install, also inside a pipe (`set -eo pipefail`), and the error says which step it was. Use `|| true` for a command that may fail. `exit 0` before the last step counts as a failure too, because the rest didn't run.
+
+#### checking the result
+
+`bins` names the commands a tool installs, which often aren't its catalog name: `ligolo-ng` installs `proxy`. With it, berserk checks after an install or `berserk update <name>` that they're there. If one is missing, the install fails and isn't recorded. If your shell wouldn't find a command, or would run another copy first, berserk warns you.
 
 See `configs/packages/tools.yaml.example` for a worked entry per installer.
 
@@ -330,12 +358,14 @@ you've edited is never touched. To turn it off:
    even with `--yes`; without a terminal they are only listed. `--no-aur` skips it.
 4. Updates the tools berserk installed.
 
+Only step 4 needs the catalog. If berserk can't use it, because it's missing, broken or made for a newer berserk, the first three steps still run and the update ends with an error about the tools.
+
 `berserk update --tools` runs only step 4, which fires every backend updater in parallel:
 
 - `pipx upgrade-all`
 - `cargo install-update -a` (requires the `cargo-install-update` crate; `berserk doctor` will install it)
 - `gem update --user-install <pkg>` for every gem-installed tool tracked in state
-- `sudo npm update -g` (updates every globally-installed npm package, not just berserk's)
+- `npm install -g --prefix ~/.local <pkg>` for every npm-installed tool tracked in state. A copy that berserk 0.5.0 or older put in `/usr` is removed once the new one is installed, unless it belongs to a pacman package
 - `go install <pkg>@latest` for every go-installed tool tracked in state
 - `git pull --ff-only` in `/opt/berserk/<name>` for every git-installed repo tracked in state
 
