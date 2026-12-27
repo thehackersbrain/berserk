@@ -50,9 +50,16 @@ func TestNpmToolsMoveOutOfUsr(t *testing.T) {
 			s.set("fail", "cargo install-update*") // not installed here
 			r := s.run(cfg, args...)
 			mustContain(t, r, "moved from "+usrDir)
-			got := strings.Join(s.changes(), "\n")
+			// The other backends run at the same time.
+			var ours []string
+			for _, c := range s.changes() {
+				if strings.Contains(c, "@o/ai-cli") {
+					ours = append(ours, c)
+				}
+			}
+			got := strings.Join(ours, "\n")
 			// The new copy first: a failure must not leave the user without it.
-			if want := npmInstall + "@o/ai-cli@latest\n" + npmOwnerCheck() + "\n" + npmUninstallOld(); !strings.Contains(got, want) {
+			if want := npmInstall + "@o/ai-cli@latest\n" + npmOwnerCheck() + "\n" + npmUninstallOld(); got != want {
 				t.Errorf("commands run:\n%s\nwant:\n%s", got, want)
 			}
 			s.wantMoved(true)

@@ -320,6 +320,11 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 		return nil
 	}
 
+	// Before recording anything: "installed" has to mean the tool is there.
+	if err := checkBins(t, opts); err != nil {
+		return err
+	}
+
 	// State only tracks registry-managed installs. Fallback tools are
 	// ad-hoc system pkgs the user asked for by name; recording them would
 	// imply berserk owns their lifecycle, which it deliberately doesn't.
@@ -335,6 +340,20 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 	printOK("%s installed", t.Name)
 	printMu.Unlock()
 	return nil
+}
+
+// checkBins fails if a command the catalog promises for t is missing, and warns
+// about ones the user's shell won't find.
+func checkBins(t registry.Tool, opts installer.Options) error {
+	notes, err := installer.CheckBins(t, opts.InstallDir)
+	if len(notes) > 0 {
+		printMu.Lock()
+		defer printMu.Unlock()
+		for _, n := range notes {
+			printWarn("%s: %s", t.Name, n)
+		}
+	}
+	return err
 }
 
 // normalizeCategories trims each --category value and drops empty ones:

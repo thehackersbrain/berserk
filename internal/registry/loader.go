@@ -45,6 +45,11 @@ type Tool struct {
 	ArchPackage   string   `yaml:"arch_package"`
 	Steps         []string `yaml:"steps"`
 
+	// Bins names the commands the tool installs, which often differ from its
+	// name (ligolo-ng installs proxy). With it, berserk checks after an
+	// install that they're really there.
+	Bins []string `yaml:"bins"`
+
 	// Depends names native system packages required to install this tool
 	// (build prereqs for cargo/pipx tools, runtime libs for binary tools).
 	// Only the "arch" key (pacman) is used; older catalogs may also carry
@@ -307,6 +312,12 @@ func (r *Registry) Validate() error {
 				errs = append(errs, fmt.Sprintf("%s: alias %q collides with another tool/alias", ctx, a))
 			}
 			seenTool[a] = true
+		}
+
+		for _, b := range t.Bins {
+			if !isSafeToolName(b) {
+				errs = append(errs, fmt.Sprintf("%s: bins %q must be a command name, without a path", ctx, b))
+			}
 		}
 
 		switch t.Installer {

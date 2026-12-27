@@ -853,3 +853,12 @@ func TestLoadDirExpandsOnlyConfig(t *testing.T) {
 		t.Errorf("Load changed the step to %q", got)
 	}
 }
+
+func TestValidationChecksBins(t *testing.T) {
+	for bin, ok := range map[string]bool{"proxy": true, "wpa_supplicant-2.1": true, "../x": false, "a/b": false, "": false} {
+		r := Registry{Tools: []Tool{{Name: "x", Installer: "cargo", Bins: []string{bin}}}}
+		if err := r.Validate(); (err == nil) != ok {
+			t.Errorf("bins: [%q]: got error %v", bin, err)
+		}
+	}
+}

@@ -292,6 +292,10 @@ cargo)
 go)
   case ${1-} in
   version) echo "go version go1.27.5 linux/amd64" ;;
+  env)
+    [[ $* == "env GOBIN GOPATH" ]] || unexpected "only GOBIN and GOPATH are known"
+    printf '%s\n' "${GOBIN-}" "${GOPATH:-$HOME/go}"
+    ;;
   install)
     (($# == 2)) && [[ $2 == ?*@?* ]] || unexpected "go install needs one package@version"
     p=${2%@*}
@@ -310,6 +314,7 @@ gem)
   case "$*" in
   --version) echo 3.6.9 ;;
   env) echo "  - USER INSTALLATION DIRECTORY: $userdir" ;;
+  "env user_gemhome") echo "$userdir" ;;
   list)
     for p in $(installed gem); do
       read -r _ version _ <"$FAKE/db/gem/$p"

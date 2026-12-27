@@ -363,7 +363,11 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool) int
 			printProgress("Updating %s...", t.Name)
 			printMu.Unlock()
 		}
-		if err := installer.Update(t, opts); err != nil {
+		err := installer.Update(t, opts)
+		if err == nil && !opts.DryRun {
+			err = checkBins(t, opts)
+		}
+		if err != nil {
 			failed.Add(1)
 			printMu.Lock()
 			printErr("%s: %v", t.Name, err)

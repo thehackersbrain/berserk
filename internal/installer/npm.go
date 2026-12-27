@@ -15,9 +15,9 @@ import (
 // catalog entry has already vetted the package.
 const npmRunScripts = "--dangerously-allow-all-scripts"
 
-// NpmSystemPrefix is where berserk up to 0.5.0 installed npm tools, with sudo.
-// pacman's own npm packages live there too. A variable so tests can replace it.
-var NpmSystemPrefix = "/usr"
+// SystemPrefix is pacman's /usr. berserk up to 0.5.0 installed npm tools there
+// too, with sudo. A variable so tests can replace it.
+var SystemPrefix = "/usr"
 
 // npmPrefix is where npm tools go: ~/.local, so they need no root and stay out
 // of pacman's way.
@@ -69,10 +69,10 @@ func Npm(tool registry.Tool, installedBefore bool) error {
 		return err
 	}
 	name := npmName(tool)
-	if !installedBefore || !npmHas(NpmSystemPrefix, name) {
+	if !installedBefore || !npmHas(SystemPrefix, name) {
 		return nil
 	}
-	owner, err := PacmanOwner(npmDir(NpmSystemPrefix, name))
+	owner, err := PacmanOwner(npmDir(SystemPrefix, name))
 	if err == nil && owner != "" {
 		return nil // pacman's copy, not ours
 	}
@@ -80,9 +80,9 @@ func Npm(tool registry.Tool, installedBefore bool) error {
 		err = npmUninstallSystem(name)
 	}
 	if err != nil {
-		return fmt.Errorf("installed in %s, but the old copy in %s is still there: %w", prefix, NpmSystemPrefix, err)
+		return fmt.Errorf("installed in %s, but the old copy in %s is still there: %w", prefix, SystemPrefix, err)
 	}
-	fmt.Fprintf(os.Stderr, "  %s moved from %s to %s\n", tool.Name, NpmSystemPrefix, prefix)
+	fmt.Fprintf(os.Stderr, "  %s moved from %s to %s\n", tool.Name, SystemPrefix, prefix)
 	return nil
 }
 
@@ -100,8 +100,8 @@ func NpmRemove(tool registry.Tool) error {
 			return err
 		}
 	}
-	if npmHas(NpmSystemPrefix, name) {
-		owner, err := PacmanOwner(npmDir(NpmSystemPrefix, name))
+	if npmHas(SystemPrefix, name) {
+		owner, err := PacmanOwner(npmDir(SystemPrefix, name))
 		switch {
 		case err != nil:
 			return err
@@ -118,5 +118,5 @@ func NpmRemove(tool registry.Tool) error {
 }
 
 func npmUninstallSystem(name string) error {
-	return runCmd("sudo", "npm", "uninstall", "-g", "--prefix", NpmSystemPrefix, name)
+	return runCmd("sudo", "npm", "uninstall", "-g", "--prefix", SystemPrefix, name)
 }

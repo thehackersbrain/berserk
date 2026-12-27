@@ -205,7 +205,8 @@ func (s *fakeOS) readOnly(rel string) {
 }
 
 // probes only look at the system. berserk runs them before most installs.
-var probes = []string{"sudo -v", "pipx list --short", "cargo install --list", "gem list"}
+var probes = []string{"sudo -v", "pipx list --short", "cargo install --list", "gem list",
+	"go env GOBIN GOPATH", "gem env user_gemhome"}
 
 // changes returns the commands berserk ran, without the probes. The home
 // directory is written as ~.
