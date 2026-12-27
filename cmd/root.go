@@ -80,27 +80,9 @@ func configDir() string {
 	return defaultConfigDir
 }
 
+// loadContext loads the catalog and the options that come from its config. The
+// options are usable even with an error, for what works without a catalog.
 func loadContext() (*registry.Registry, installer.Options, error) {
-	dir := configDir()
-	reg, err := registry.LoadDir(dir)
-	if err != nil {
-		return nil, installer.Options{}, fmt.Errorf("loading registry from %s: %w\n\trun %s to get the tools catalog", dir, err, pterm.Green("berserk sync"))
-	}
-
-	// Config keys come from <dir>/config.yaml (flat schema). GITHUB_TOKEN
-	// in the env still wins because it's the way most CI users set it.
-	token := reg.Config.GithubToken
-	if t := os.Getenv("GITHUB_TOKEN"); t != "" {
-		token = t
-	}
-
-	installDir := reg.Config.InstallDir
-	if installDir == "" {
-		installDir = "/usr/local/bin"
-	}
-
-	installer.SetVerbose(reg.Config.Verbose)
-
 	// `--yes` is persistent on rootCmd, so any subcommand inherits it.
 	// Lookup-then-bool keeps the rest of the codebase off cobra types.
 	var assumeYes bool
@@ -109,10 +91,29 @@ func loadContext() (*registry.Registry, installer.Options, error) {
 	}
 
 	opts := installer.Options{
-		InstallDir:  installDir,
-		GithubToken: token,
+		InstallDir:  "/usr/local/bin",
+		GithubToken: os.Getenv("GITHUB_TOKEN"),
 		AssumeYes:   assumeYes,
 	}
+
+	dir := configDir()
+	if err := registry.CheckVersion(dir, Version); err != nil {
+		return nil, opts, err
+	}
+	reg, err := registry.LoadDir(dir)
+	if err != nil {
+		return nil, opts, fmt.Errorf("loading registry from %s: %w\n\trun %s to get the tools catalog", dir, err, pterm.Green("berserk sync"))
+	}
+
+	// Config keys come from <dir>/config.yaml (flat schema). GITHUB_TOKEN
+	// in the env still wins because it's the way most CI users set it.
+	if opts.GithubToken == "" {
+		opts.GithubToken = reg.Config.GithubToken
+	}
+	if reg.Config.InstallDir != "" {
+		opts.InstallDir = reg.Config.InstallDir
+	}
+	installer.SetVerbose(reg.Config.Verbose)
 
 	return reg, opts, nil
 }

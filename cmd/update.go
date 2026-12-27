@@ -1,11 +1,13 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
 	"github.com/thehackersbrain/berserk/internal/installer"
 	"github.com/thehackersbrain/berserk/internal/registry"
@@ -57,9 +59,11 @@ those tools are updated.`,
 			return usageErrorf("--tools and --no-aur only apply to the full update")
 		}
 
-		reg, opts, err := loadContext()
-		if err != nil {
-			return err
+		// The full update only needs the catalog for its last step, and may
+		// well bring the berserk that can read it.
+		reg, opts, catalogErr := loadContext()
+		if catalogErr != nil && (selected || updateTools) {
+			return catalogErr
 		}
 		opts.DryRun = updateDryRun
 
@@ -114,6 +118,12 @@ those tools are updated.`,
 						failed.Add(1)
 					}
 				}
+			}
+			if errors.Is(catalogErr, registry.ErrBerserkTooOld) {
+				return fmt.Errorf("the tools weren't updated: %w\n\tif that just happened, run %s", catalogErr, pterm.Green("berserk update --tools"))
+			}
+			if catalogErr != nil {
+				return fmt.Errorf("the tools weren't updated: %w", catalogErr)
 			}
 			if !opts.DryRun {
 				installer.SudoKeepAlive()

@@ -90,10 +90,9 @@ func (u selfUpdater) run(exe string) error {
 
 // downloadSelf replaces exe with the latest GitHub release.
 func downloadSelf(exe string) error {
-	_, opts, err := loadContext()
-	if err != nil {
-		return err
-	}
+	// Only for the GitHub token. A catalog that needs a newer berserk must not
+	// keep us from getting one.
+	_, opts, _ := loadContext()
 
 	url := fmt.Sprintf(
 		"https://github.com/%s/releases/latest/download/berserk-%s-%s",
