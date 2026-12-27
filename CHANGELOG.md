@@ -4,6 +4,28 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
+## v0.8.0
+
+Tools can come from any release, or be compiled from the newest commit, and switch between the two.
+
+### ✨ Features
+
+- `berserk install --source <tool>` compiles upstream's newest commit instead of downloading a release, for tools whose catalog entry has a `source` block. Updates then follow the commits. Installing without `--source` goes back to the release. `berserk search info` shows which tools can do this.
+- `binary` tools can come as `.tar.xz`, `.tar.bz2`, `.tar.zst`, plain `.tar`, or a single compressed program. `asset_pattern` can have a `*` for the version in a name, and `bins` lists the programs to take from an archive.
+- `root: true` in an entry makes its commands work with plain `sudo`, through links in `/usr/local/bin`.
+- When a catalog entry changes its installer, the next update installs the tool the new way and removes the old copy. It used to skip the tool.
+- Profiles and categories can list pacman packages in `packages:`, without a tool entry for each.
+- Several pacman packages in one install share one `pacman -S`, and one question.
+- `cargo` tools with a `repo` are built from git.
+- `system` tools without a description show pacman's.
+
+### 🐛 Bug Fixes
+
+- Release files in a format berserk couldn't unpack were saved as if they were the program, and counted as installed.
+- `binary` never picks a `.deb`, `.rpm` or another package.
+- `berserk install` no longer tells you to remove a tool first when berserk itself installed it.
+- `berserk remove` works for git tools that ran with `sudo` and left files of root's behind.
+
 ## v0.7.0
 
 `berserk update` and `berserk remove` now do what they say, for every kind of tool.

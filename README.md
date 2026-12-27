@@ -140,6 +140,8 @@ berserk install [tool...]            install by name: the catalog first, then pa
 berserk install --profile <name>     install all tools in a profile
 berserk install -c <cat>[,<cat>...]  install all tools in one or more categories (--category)
 berserk install --all                install everything
+berserk install --source ...         compile upstream's newest commit instead of downloading a release
+                                     (only for tools whose entry says how: see `search info`)
 berserk install --dry-run ...        preview without installing
 berserk update [tool...]             update specific tools (only installed ones)
 berserk update --profile <name>      update the installed tools of a profile
@@ -180,6 +182,7 @@ Profiles and categories are **declared** in `profiles.yaml` and
 profiles:
   - name: ad-attacks
     description: "Active Directory attacks and lateral movement"
+    packages: [smbclient, krb5] # pacman packages, without a tool entry
   - name: red-team
     description: "Composed engagement profile"
     includes: [ad-attacks, web, post-exploitation, credentials] # rolls up members
@@ -203,6 +206,11 @@ tools:
       arch: [openssl, pkgconf]
 ```
 
+`packages` works in both files. It's for tools that pacman keeps current enough:
+each one counts as a `system` tool in that profile or category, with pacman's
+description. A package can be in several lists, but one that also has a tool entry
+is an error. Only pacman's repos are used, not the AUR.
+
 Validation enforces the contract: an entry referencing an undeclared profile
 or category, or a profile including an undeclared profile, is a hard error.
 This applies to both tools and Docker containers.
@@ -218,15 +226,15 @@ Edit any tool yaml file under `packages/` in your config dir (`packages/tools.ya
 | --------- | -------------------------------------------------- | -------------------------------------------------------------- |
 | `pipx`    | `repo` or `package`                                | `repo: fortra/impacket`                                        |
 | `go`      | `repo` or `package`                                | `repo: projectdiscovery/nuclei/v3/cmd/nuclei`                  |
-| `cargo`   | (`package` defaults)                               | `package: rustscan`                                            |
+| `cargo`   | (`package` defaults; `repo` builds from git)       | `package: rustscan`                                            |
 | `gem`     | (`package` defaults)                               | `package: evil-winrm`                                          |
 | `npm`     | (`package` defaults)                               | `package: "@openai/codex@latest"`                              |
-| `binary`  | `repo` + `asset_pattern`                           | `repo: BishopFox/sliver`, `asset_pattern: sliver-client_linux` |
+| `binary`  | `repo` (`asset_pattern` defaults to the name)      | `repo: BishopFox/sliver`, `asset_pattern: sliver-client_linux` |
 | `system`  | `arch_package` (default: name)                     |                                                                |
 | `git`     | `repo`                                             | `repo: flangvik/SharpCollection`                               |
 | `custom`  | `steps`                                            | see [custom steps](#custom-steps)                              |
 
-Optional fields: `description`, `category` (list, must exist in categories.yaml), `profiles` (list, must exist in profiles.yaml), `aliases` (list), `python_version` (pipx-only), `branch` (git, defaults to the repo's default branch; for `custom`, see [below](#updating-and-removing-custom-tools)), `entry_scripts` (git-only, list of script filenames to expose as shims), `runtime` (git-only, required when `entry_scripts` is set; currently `python`), `pip_deps` (git-only, explicit pip packages — additive with `requirements.txt`), `depends` (`arch: [...]`, pacman packages to install first), `bins` (list of the commands the tool installs, see [below](#checking-the-result)), `remove_steps` (see [below](#updating-and-removing-custom-tools)). The older `debian_package` and `depends.debian` fields are ignored.
+Optional fields: `description`, `category` (list, must exist in categories.yaml), `profiles` (list, must exist in profiles.yaml), `aliases` (list), `python_version` (pipx-only), `branch` (git, defaults to the repo's default branch; for `custom`, see [below](#updating-and-removing-custom-tools)), `entry_scripts` (git-only, list of script filenames to expose as shims), `runtime` (git-only, required when `entry_scripts` is set; currently `python`), `pip_deps` (git-only, explicit pip packages — additive with `requirements.txt`), `depends` (`arch: [...]`, pacman packages to install first), `bins` (list of the commands the tool installs, see [below](#checking-the-result)), `root` (see [below](#tools-that-run-with-sudo)), `source` (see [below](#compiling-instead-of-downloading)), `remove_steps` (see [below](#updating-and-removing-custom-tools)). The older `debian_package` and `depends.debian` fields are ignored.
 
 #### git + Python script tools
 
@@ -250,6 +258,20 @@ For repos that are bare Python scripts rather than installable packages, set `en
 ```
 
 Each script gets its own shim: `gettgtpkinit.py` → `/opt/berserk/bin/gettgtpkinit`. `berserk doctor` adds `/opt/berserk/bin` to `PATH`. On `berserk update <name>`, deps are refreshed inside the existing venv. On `berserk remove <name>`, the clone, venv, and all shims are removed.
+
+#### binary tools
+
+berserk downloads one file from the latest GitHub release: the one whose name contains `asset_pattern`. With a `*` the pattern has to match the whole name, for names with a version in the middle:
+
+```yaml
+- name: frp
+  installer: binary
+  repo: fatedier/frp
+  asset_pattern: "frp_*_linux_amd64.tar.gz"
+  bins: [frpc, frps]
+```
+
+`bins` are the programs to take out of the archive; without it, that's one with the tool's own name. berserk unpacks `.zip`, `.tar` with gzip, xz, bzip2 or zstd, and single programs, compressed or not. It never picks checksums, signatures, or packages such as `.deb`.
 
 #### npm tools
 
@@ -291,6 +313,41 @@ With `repo`, the full update runs `steps` again when there's a new version: a ne
 #### checking the result
 
 `bins` names the commands a tool installs, which often aren't its catalog name: `ligolo-ng` installs `proxy`. With it, berserk checks after an install or `berserk update <name>` that they're there. If one is missing, the install fails and isn't recorded. If your shell wouldn't find a command, or would run another copy first, berserk warns you.
+
+#### tools that run with sudo
+
+`sudo` doesn't look in your home directory or in `/opt/berserk/bin`. With `root: true`, each command in `bins` gets a link in `/usr/local/bin`, so `sudo responder` works:
+
+```yaml
+- name: responder
+  installer: pipx
+  repo: lgandx/Responder
+  bins: [responder]
+  root: true
+```
+
+Links follow the entry on every update, and go away with the tool. berserk doesn't replace a file it didn't make: the install then ends with an error that names it. `binary` and `system` tools are where `sudo` looks already.
+
+#### compiling instead of downloading
+
+`source` is a second way to install a tool, by compiling upstream's newest commit, which can be ahead of the latest release:
+
+```yaml
+- name: ffuf
+  installer: binary
+  repo: ffuf/ffuf
+  asset_pattern: "ffuf_*_linux_amd64.tar.gz"
+  bins: [ffuf]
+  source:
+    installer: go
+    package: github.com/ffuf/ffuf/v2@master
+```
+
+`berserk install --source ffuf` uses it. berserk remembers the choice, and updates build the tool again when there's a new commit. `berserk install ffuf` goes back to the release. The block takes the same fields as an entry with that installer: `go`, `cargo`, `git`, `pipx` or `custom`. It needs a `repo`, except for go packages on GitHub and the like, and follows `branch`, the `@branch` of the go package, or the default branch.
+
+#### changing a tool's installer
+
+An entry can change its `installer`. The next install or update then installs the tool the new way and removes the old copy. A pacman package that others need stays. If the entry was `custom`, keep its `remove_steps`, so berserk can remove the old copy.
 
 See `configs/packages/tools.yaml.example` for a worked entry per installer.
 

@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done on `testing`, 0.7.0rc1 ready to package after 0.6.0**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done, 0.7.0rc1 ready to package from `4e26404` after 0.6.0; phase 3 done, 0.8.0rc1 ready to package after 0.7.0**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -266,3 +266,6 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - Package lists (item 24): each listed package becomes a `system` tool when the catalog loads. A package whose name is also a tool, an alias or an `arch_package` is a catalog error, which names the lists and the entry. Any `system` tool without a `description` now gets pacman's in `list`, `search` and `search info`, so phase 4 can leave them out of entries as well.
 - All pacman packages of a batch go in one `pacman -S`, before the other tools. Names pacman does not know are reported and left out, because pacman would install nothing at all. If pacman itself fails, berserk does not try again one by one: that would ask the same question many times. Tools with `depends`, and tools that move to pacman from another installer, still go on their own.
 - `check-catalog` follows the same rules as berserk for release files, now with `*`, and checks the packages in `packages:` lists. It does not look at `source` blocks beyond loading them.
+- Phase 3 "Done when" ran for real with 0.8.0rc1: waybackurls went from go to its release, to `--source` and back, with one copy each time and `sudo` finding it throughout; `sudo responder --version` ran without a path, installed with pipx and also as a git tool; and a profile with `packages: [nmap, masscan]` installed both with one pacman call. Everything was removed again. It also showed that a git tool that ran with sudo couldn't be removed, because root owns its Python caches. That's fixed.
+- responder for phase 4: the current entry (pipx, `lgandx/Responder`) only needs `bins: [responder]` and `root: true`. With those, `sudo responder` ran for real.
+- pipx tools that run with sudo can leave root's caches in their venv too. pipx compiles most files when it installs, so this wasn't seen, but `pipx uninstall` would fail on one.

@@ -5,7 +5,7 @@ import (
 	"runtime"
 )
 
-var Version = "v0.7.0rc1"
+var Version = "v0.8.0rc1"
 
 func init() {
 	rootCmd.Version = Version
