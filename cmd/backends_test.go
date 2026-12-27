@@ -128,7 +128,7 @@ func backendCases() map[string]backendCase {
 			},
 			newer:   latest("perl-image-exiftool"),
 			install: step{[]string{"sudo pacman -S --needed --noconfirm perl-image-exiftool"}, "sudo pacman*"},
-			update:  step{[]string{"sudo pacman -Syu --noconfirm perl-image-exiftool"}, "sudo pacman*"},
+			update:  step{[]string{"sudo pacman -Syu --noconfirm"}, "sudo pacman*"},
 			remove:  &step{[]string{"sudo pacman -Rns --noconfirm perl-image-exiftool"}, "sudo pacman*"},
 		},
 		"custom": {

@@ -111,7 +111,7 @@ func update(tool registry.Tool, opts Options) (version string, err error) {
 	case "git":
 		return "", GitPull(tool)
 	case "system":
-		return "", SystemUpdate(tool, opts.AssumeYes)
+		return "", nil // by the caller, with one SystemUpgrade for all of them
 	default:
 		// The rest get the latest by installing again.
 		return install(tool, opts)

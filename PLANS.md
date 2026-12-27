@@ -91,15 +91,11 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| `update <tool>` installs a tool you don't have, without recording it (seen with pipx) | 12 |
-| `update a b` runs `pacman -Syu` twice when both are pacman tools | 12 |
 | the full update skips binary and custom tools without a word | 13 |
 | the full update fails when `cargo-update` is missing, even without cargo tools | 16 |
 | git: after a failed venv setup, every retry says "already cloned" | 17 |
 | a tool named twice, or by name and alias, is installed twice | 18 |
 | binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
-| gem: `update` says "updated" for a gem that isn't installed | 12 |
-| when the state file can't be read, the full update installs every go tool in the catalog, and tries the same for gem and git tools | 12 |
 
 Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
 
@@ -132,7 +128,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
   - go: ligolo-ng installs `proxy`.
   - gem and git: `remove` says "removed" for a tool that isn't installed [ran]. Look first, as npm does since item 5.
 - [x] **11. Custom tools can be removed** with `remove_steps`. Without them, say what to do by hand, as today.
-- [ ] **12. `update` only updates** [ran]. `berserk update <tool>` installs a tool you don't have and doesn't record it. Refuse and point to `berserk install`. With `--profile`, skip tools that aren't installed. For pacman tools, "installed" means pacman has it, whoever installed it. Run `pacman -Syu` once, not once per pacman tool.
+- [x] **12. `update` only updates** [ran]. `berserk update <tool>` installs a tool you don't have and doesn't record it. Refuse and point to `berserk install`. With `--profile`, skip tools that aren't installed. For pacman tools, "installed" means pacman has it, whoever installed it. Run `pacman -Syu` once, not once per pacman tool.
   - gem: `update` says "updated" for a gem that isn't installed [ran].
   - When the state file can't be read, the full update installs every go tool in the catalog, and tries the same for gem and git tools [ran]. Skip the tools step and report the state file instead.
 - [ ] **13. The full update covers every backend.** Binary and custom tools are skipped without a word.
@@ -252,3 +248,5 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - pipx and npm both put commands in `~/.local/bin`. npm refuses to overwrite a file it doesn't own, so two tools with the same command name fail there with EEXIST.
 - Remove (item 10): a tool berserk recorded that is already gone from disk is dropped from the state with "was already gone", exit 0. One it never recorded and can't find is an error. After an update there are two versions of a gem, and a plain `gem uninstall` then only asks which, removes nothing and exits 0; berserk uses `--all --executables`. Binaries in a root-owned folder are deleted with sudo; before, that failed.
 - `remove_steps` (item 11) are allowed with any installer, so an entry that moves from `custom` to `binary` can keep them for tools installed before (item 22). They run also when only leftovers are there, so write them to cope with missing files (`rm -f`). Give custom entries `bins` too: without them berserk can't tell that a tool was deleted by hand, and keeps listing it.
+- Update (item 12): a tool that's recorded but was deleted by hand is brought back, as it always was for most backends; `gem update` needed help with that. Named pacman tools are covered by one plain `pacman -Syu`, which runs before the other tools and no longer reinstalls the named packages.
+- A tool whose catalog entry moved to another installer is skipped by the full update until item 22 handles it.

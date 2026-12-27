@@ -23,17 +23,15 @@ func System(tool registry.Tool, assumeYes bool) error {
 	return runPacman(assumeYes, []string{"-S", "--needed"}, systemPkg(tool))
 }
 
-// SystemUpdate makes `berserk update <system-tool>` actually pull a newer
-// version. It's a full `pacman -Syu`: refreshing the db for one package alone
-// would be a partial upgrade, which Arch doesn't support.
-func SystemUpdate(tool registry.Tool, assumeYes bool) error {
-	return runPacman(assumeYes, []string{"-Syu"}, systemPkg(tool))
-}
-
-// SystemUpgrade updates every pacman package.
+// SystemUpgrade updates every pacman package. It's also how a single `system`
+// tool is updated: refreshing the db for one package alone would be a partial
+// upgrade, which Arch doesn't support.
 func SystemUpgrade(assumeYes bool) error {
 	return runPacman(assumeYes, []string{"-Syu"})
 }
+
+// PacmanHasTool reports whether the package of a `system` tool is installed.
+func PacmanHasTool(tool registry.Tool) (bool, error) { return PacmanHas(systemPkg(tool)) }
 
 // PacmanHas reports whether a package is installed, whoever installed it.
 func PacmanHas(pkg string) (bool, error) {

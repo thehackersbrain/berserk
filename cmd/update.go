@@ -68,6 +68,15 @@ those tools are updated.`,
 		}
 		opts.DryRun = updateDryRun
 
+		// Without the state there's no telling what's installed.
+		st, stErr := state.Load()
+		if stErr != nil {
+			stErr = fmt.Errorf("can't tell which tools are installed: %w", stErr)
+			if selected || updateTools {
+				return stErr
+			}
+		}
+
 		var failed atomic.Int32
 
 		switch {
@@ -87,14 +96,32 @@ those tools are updated.`,
 			if len(unknown) > 0 {
 				return fmt.Errorf("unknown tool(s): %s", strings.Join(unknown, ", "))
 			}
+			_, missing, err := splitInstalled(tools, st)
+			if err != nil {
+				return err
+			}
+			if len(missing) > 0 {
+				return fmt.Errorf("not installed: %s\n\tto install, run %s", strings.Join(missing, ", "), pterm.Green("berserk install "+strings.Join(missing, " ")))
+			}
 			// Parity with install + the --profile branch: honor parallel.
-			failed.Store(updateAll(tools, opts, reg.Config.Parallel, updateState(opts)))
+			failed.Store(updateAll(tools, opts, reg.Config.Parallel, st))
 		case updateProfile != "":
 			tools, err := reg.ToolsForProfile(updateProfile)
 			if err != nil {
 				return err
 			}
-			failed.Store(updateAll(tools, opts, reg.Config.Parallel, updateState(opts)))
+			tools, missing, err := splitInstalled(tools, st)
+			if err != nil {
+				return err
+			}
+			if len(tools) == 0 {
+				printInfo("Nothing from profile %s is installed", updateProfile)
+				return nil
+			}
+			if len(missing) > 0 {
+				printInfo("Not installed, skipped: %s", strings.Join(missing, ", "))
+			}
+			failed.Store(updateAll(tools, opts, reg.Config.Parallel, st))
 		default:
 			if updateBackend == "" && !updateTools {
 				// A failed or cancelled system update stops here: AUR
@@ -120,10 +147,13 @@ those tools are updated.`,
 			if catalogErr != nil {
 				return fmt.Errorf("the tools weren't updated: %w", catalogErr)
 			}
+			if stErr != nil {
+				return fmt.Errorf("the tools weren't updated: %w", stErr)
+			}
 			if !opts.DryRun {
 				printProgress("Updating tools...")
 			}
-			failed.Add(updateAllBackends(reg, opts, updateBackend))
+			failed.Add(updateAllBackends(reg, opts, updateBackend, st))
 		}
 
 		if n := failed.Load(); n > 0 {
@@ -133,7 +163,26 @@ those tools are updated.`,
 	},
 }
 
-func updateAllBackends(reg *registry.Registry, opts installer.Options, only string) int32 {
+// splitInstalled separates the tools that are installed from the names of those
+// that aren't. For pacman's it doesn't matter who installed them.
+func splitInstalled(tools []registry.Tool, st *state.State) (installed []registry.Tool, missing []string, err error) {
+	for _, t := range tools {
+		has := st.Has(t.Name)
+		if t.Installer == "system" {
+			if has, err = installer.PacmanHasTool(t); err != nil {
+				return nil, nil, err
+			}
+		}
+		if has {
+			installed = append(installed, t)
+		} else {
+			missing = append(missing, t.Name)
+		}
+	}
+	return installed, missing, nil
+}
+
+func updateAllBackends(reg *registry.Registry, opts installer.Options, only string, st *state.State) int32 {
 	type backendFn struct {
 		name string
 		fn   func() error
@@ -147,13 +196,8 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 	// per backend. We do this first so we don't have to plumb opts.DryRun
 	// through every goroutine below.
 	if opts.DryRun {
-		return dryRunUpdateAllBackends(reg, want)
+		return dryRunUpdateAllBackends(reg, want, st)
 	}
-
-	// Load state once, before any goroutine launches. Putting it here
-	// avoids a future race if a pipx/cargo/npm goroutine later grows
-	// state-reading logic, and lets us hold printMu around the warning.
-	st := loadStateOrWarn()
 
 	if want("npm") { // the only one here that may need root
 		askForSudo(slices.DeleteFunc(slices.Clone(reg.Tools), func(t registry.Tool) bool {
@@ -166,8 +210,16 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		failed atomic.Int32
 	)
 
-	// Before anything else touches these tools.
-	old := withoutDetails(reg, st, want)
+	// Before anything else touches these tools. For pacman's there's nothing to
+	// find out, so the system isn't updated for them.
+	var old []registry.Tool
+	for _, t := range withoutDetails(reg, st, want) {
+		if t.Installer != "system" {
+			old = append(old, t)
+		} else if entry, err := installer.Inspect(t, opts); err == nil {
+			record(t, entry, st)
+		}
+	}
 	filled := map[string]bool{}
 	if len(old) > 0 {
 		names := make([]string, len(old))
@@ -175,7 +227,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 			names[i] = t.Name
 			filled[t.Name] = true
 		}
-		printInfo("Installing these again, once, to record exactly what's installed: %s", strings.Join(names, ", "))
+		printInfo("Updating these on their own, once, to record exactly what's installed: %s", strings.Join(names, ", "))
 		failed.Add(updateAll(old, opts, reg.Config.Parallel, st))
 	}
 
@@ -255,7 +307,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				if t.Installer != "go" {
 					continue
 				}
-				if st != nil && !st.Has(t.Name) || filled[t.Name] {
+				if !installedByBerserk(t, st) || filled[t.Name] {
 					continue
 				}
 				printMu.Lock()
@@ -279,7 +331,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				if t.Installer != "gem" {
 					continue
 				}
-				if st != nil && !st.Has(t.Name) || filled[t.Name] {
+				if !installedByBerserk(t, st) || filled[t.Name] {
 					continue
 				}
 				printMu.Lock()
@@ -303,7 +355,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				if t.Installer != "git" {
 					continue
 				}
-				if st != nil && !st.Has(t.Name) || filled[t.Name] {
+				if !installedByBerserk(t, st) || filled[t.Name] {
 					continue
 				}
 				printMu.Lock()
@@ -333,9 +385,6 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 // withoutDetails returns the tools that berserk 0.6 or older installed: it
 // recorded only the installer.
 func withoutDetails(reg *registry.Registry, st *state.State, want func(string) bool) []registry.Tool {
-	if st == nil {
-		return nil
-	}
 	var old []registry.Tool
 	for _, t := range reg.Tools {
 		if e, ok := st.Entry(t.Name); ok && e.Installer == t.Installer && e.Updated.IsZero() && want(t.Installer) {
@@ -350,10 +399,9 @@ func withoutDetails(reg *registry.Registry, st *state.State, want func(string) b
 // closes: previously the sweep ignored opts.DryRun entirely and called
 // pipx upgrade-all, cargo install-update -a, npm install -g, etc.
 // regardless — an extremely surprising "dry-run".
-func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int32 {
-	st := loadStateOrWarn()
+func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, st *state.State) int32 {
 	for _, t := range withoutDetails(reg, st, want) {
-		fmt.Printf("[dry-run] would install %s again, once, to record exactly what's installed\n", t.Name)
+		fmt.Printf("[dry-run] would update %s on its own, once, to record exactly what's installed\n", t.Name)
 	}
 	if want("pipx") {
 		fmt.Println("[dry-run] would run: pipx upgrade-all")
@@ -373,7 +421,7 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int
 			if t.Installer != "go" {
 				continue
 			}
-			if st != nil && !st.Has(t.Name) {
+			if !installedByBerserk(t, st) {
 				continue
 			}
 			fmt.Printf("[dry-run] would update go tool: %s\n", t.Name)
@@ -384,7 +432,7 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int
 			if t.Installer != "gem" {
 				continue
 			}
-			if st != nil && !st.Has(t.Name) {
+			if !installedByBerserk(t, st) {
 				continue
 			}
 			fmt.Printf("[dry-run] would update gem: %s\n", t.Name)
@@ -395,21 +443,13 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int
 			if t.Installer != "git" {
 				continue
 			}
-			if st != nil && !st.Has(t.Name) {
+			if !installedByBerserk(t, st) {
 				continue
 			}
 			fmt.Printf("[dry-run] would run: git pull --ff-only in /opt/berserk/%s\n", t.Name)
 		}
 	}
 	return 0
-}
-
-// updateState loads the state for an update; a dry run doesn't need it.
-func updateState(opts installer.Options) *state.State {
-	if opts.DryRun {
-		return nil
-	}
-	return loadStateOrWarn()
 }
 
 // updateAll updates each tool on its own, and refreshes what the state has on
@@ -419,6 +459,14 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool, st 
 
 	if !opts.DryRun {
 		askForSudo(tools, opts, st)
+	}
+
+	// One system update covers every pacman tool. It goes first, because the
+	// others may be built against what it brings.
+	var systemErr error
+	if !opts.DryRun && slices.ContainsFunc(tools, func(t registry.Tool) bool { return t.Installer == "system" }) {
+		printProgress("Updating the system...")
+		systemErr = installer.SystemUpgrade(opts.AssumeYes)
 	}
 
 	doOne := func(t registry.Tool) {
@@ -432,7 +480,13 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool, st 
 			printProgress("Updating %s...", t.Name)
 			printMu.Unlock()
 		}
-		entry, err := installer.Update(t, opts)
+		var entry state.Entry
+		var err error
+		if t.Installer == "system" && systemErr != nil {
+			err = systemErr
+		} else {
+			entry, err = installer.Update(t, opts)
+		}
 		if err == nil && !opts.DryRun {
 			err = checkBins(t, opts)
 		}

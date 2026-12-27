@@ -213,7 +213,7 @@ var probes = []string{"sudo -v", "pipx list --short", "cargo install --list", "g
 	"go env GOBIN GOPATH", "gem env user_gemhome"}
 
 // inspects matches what berserk runs after an install, to see what it got.
-var inspects = regexp.MustCompile(`^(pipx environment --value PIPX_LOCAL_VENVS|go version -m /.*|gem specification [^ ]+|git -C [^ ]+ rev-parse HEAD)$`)
+var inspects = regexp.MustCompile(`^(pipx environment --value PIPX_LOCAL_VENVS|go version -m /.*|gem specification [^ ]+|git -C [^ ]+ rev-parse HEAD|pacman -Qq -- [^ ]+)$`)
 
 // changes returns the commands berserk ran, without the probes. The home
 // directory is written as ~.

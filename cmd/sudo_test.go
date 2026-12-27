@@ -82,6 +82,9 @@ func TestSudoIsAskedOnlyWhenNeeded(t *testing.T) {
 			s.set("repo-packages", "openssl", "exif")
 			wantCode(t, s.sh("cargo install cargo-update"), 0)
 			cfg := catalog(t, map[string]*string{"packages/tools.yaml": ptr(tools)})
+			if tc.args == "update scan" {
+				wantCode(t, s.run(cfg, "install", "scan"), 0)
+			}
 			s.clear("log")
 			r := s.exec(script, "-qec", bkBin+" --config "+cfg+" "+tc.args+" -y", "/dev/null")
 			wantCode(t, r, 0)

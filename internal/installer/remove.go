@@ -133,12 +133,11 @@ func removePipx(venv string) error {
 // removeGem removes every version, because updates leave the old ones behind.
 // Without --all gem asks which, and exits 0 with nothing removed.
 func removeGem(name string) error {
-	home, err := output("gem", "env", "user_gemhome")
+	has, err := userHasGem(name)
 	if err != nil {
 		return err
 	}
-	// Ruby from pacman brings gems of its own, so only the user's count.
-	if specs, _ := filepath.Glob(filepath.Join(home, "specifications", name+"-[0-9]*.gemspec")); len(specs) == 0 {
+	if !has {
 		return ErrNotInstalled
 	}
 	return runCmd("gem", "uninstall", "--all", "--executables", name)

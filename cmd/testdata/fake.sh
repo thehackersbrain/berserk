@@ -499,7 +499,11 @@ pacman)
     ;;
   -S | -Syu)
     as_root
-    if [[ $op == -S ]]; then ((${#names[@]})) || unexpected "nothing to install"; fi
+    if [[ $op == -S ]]; then
+      ((${#names[@]})) || unexpected "nothing to install"
+    else
+      for p in $(installed pacman); do upgrade pacman "$p" "$FAKE/usr/bin"; done
+    fi
     for p in ${names[@]+"${names[@]}"}; do
       in_repos "${p##*/}" || die 1 "error: target not found: $p"
     done

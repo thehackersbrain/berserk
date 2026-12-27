@@ -130,5 +130,7 @@ func TestDryRunSkipsTheBinsCheck(t *testing.T) {
 	s := newFakeOS(t)
 	c := catalog(t, map[string]*string{"t.yaml": ptr("tools:\n  - {name: scan, installer: cargo, bins: [ghost]}\n")})
 	wantCode(t, s.run(c, "install", "--dry-run", "scan"), 0)
+	c2 := catalog(t, map[string]*string{"t.yaml": ptr("tools:\n  - {name: scan, installer: cargo}\n")})
+	wantCode(t, s.run(c2, "install", "scan"), 0)
 	wantCode(t, s.run(c, "update", "--dry-run", "scan"), 0)
 }
