@@ -48,7 +48,7 @@ func rateLimitHint(resp *http.Response, token string) string {
 		return ": the hourly limit of your github_token is used up" + when
 	}
 	return ": it allows 60 requests an hour without a token, and they're used up" + when +
-		". Set github_token in config.yaml, or the GITHUB_TOKEN variable, for more"
+		". Set github_token in ~/.config/berserk/config.yaml, or the GITHUB_TOKEN variable, for more"
 }
 
 // Binary installs a tool from its latest GitHub release, and returns the tag.
@@ -147,6 +147,11 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	// for the common /usr/local/bin case.
 	stagingDest := finalDest
 	needsSudo := !canWrite(installDir)
+	if !needsSudo {
+		if err := os.MkdirAll(installDir, 0o755); err != nil {
+			return "", err
+		}
+	}
 	if needsSudo {
 		staging, err := os.CreateTemp("", "berserk-staged-"+tool.Name+"-*")
 		if err != nil {
@@ -177,7 +182,7 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	}
 
 	if needsSudo {
-		if err := runCmd("sudo", "install", "-m", "0755", stagingDest, finalDest); err != nil {
+		if err := runCmd("sudo", "install", "-D", "-m", "0755", stagingDest, finalDest); err != nil {
 			return "", err
 		}
 	}

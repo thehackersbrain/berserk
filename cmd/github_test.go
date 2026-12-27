@@ -265,7 +265,7 @@ func TestBinaryIntoRootsFolder(t *testing.T) {
 	wantCode(t, r, 0)
 	mustContain(t, s.sh("scanner"), "running 1.2")
 	got := s.changes()
-	if len(got) != 1 || !strings.HasPrefix(got[0], "sudo install -m 0755 "+s.path("tmp")) || !strings.HasSuffix(got[0], " "+s.path("usr/bin/scanner")) {
+	if len(got) != 1 || !strings.HasPrefix(got[0], "sudo install -D -m 0755 "+s.path("tmp")) || !strings.HasSuffix(got[0], " "+s.path("usr/bin/scanner")) {
 		t.Errorf("commands run: %q", got)
 	}
 	if left, err := os.ReadDir(s.path("tmp")); err != nil || len(left) != 0 {
@@ -348,4 +348,14 @@ func TestGitToolsStayInTheFakeOpt(t *testing.T) {
 	if left, err := os.ReadDir(optDir); err != nil || len(left) != 0 {
 		t.Errorf("left over from the last test: %v %v", left, err)
 	}
+}
+
+// tokens returns the Authorization headers of the requests that had one.
+func (g *fakeGitHub) tokens() (tokens []string) {
+	for _, r := range g.asked() {
+		if _, auth, ok := strings.Cut(r, " "); ok {
+			tokens = append(tokens, auth)
+		}
+	}
+	return tokens
 }

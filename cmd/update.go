@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -38,10 +39,11 @@ var updateCmd = &cobra.Command{
   1. show Arch and Berserk Arch news since the last update
   2. sudo pacman -Syu
   3. AUR packages, through paru (always asks, even with --yes)
-  4. tools installed by berserk. Custom ones only when their catalog entry says
+  4. the tools catalog, as with berserk sync
+  5. tools installed by berserk. Custom ones only when their catalog entry says
      where to look for a new version; the others are listed.
 
---tools runs only the last step. With tool names, --profile or --backend, only
+--tools runs only the last two steps. With tool names, --profile or --backend, only
 those tools are updated.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if updateBackend != "" && !validUpdateBackends[updateBackend] {
@@ -67,7 +69,7 @@ those tools are updated.`,
 		// The full update only needs the catalog for its last step, and may
 		// well bring the berserk that can read it.
 		reg, opts, catalogErr := loadContext()
-		if catalogErr != nil && (selected || updateTools) {
+		if catalogErr != nil && selected {
 			return catalogErr
 		}
 		opts.DryRun = updateDryRun
@@ -127,7 +129,7 @@ those tools are updated.`,
 			}
 			failed.Store(updateAll(tools, opts, reg.Config.Parallel, st))
 		default:
-			if updateBackend == "" && !updateTools {
+			if !selected && !updateTools {
 				// A failed or cancelled system update stops here: AUR
 				// packages must be built against an up-to-date system.
 				ok, err := updateSystem(opts)
@@ -143,6 +145,21 @@ those tools are updated.`,
 						printWarn("AUR updates: %v", err)
 						failed.Add(1)
 					}
+				}
+				if exe, ok := newerSelf(); ok && !opts.DryRun {
+					return goOnWith(exe, failed.Load())
+				}
+			}
+			// The catalog may just have been fixed, or have new entries. One
+			// given with --config is up to the user.
+			if !selected && configDir() == defaultConfigDir {
+				if updateDryRun {
+					fmt.Println("[dry-run] would update the tools catalog")
+				} else {
+					if err := syncCatalog(); err != nil {
+						printWarn("The tools catalog wasn't updated, carrying on with the one that's there: %v", err)
+					}
+					reg, opts, catalogErr = loadContext()
 				}
 			}
 			if errors.Is(catalogErr, registry.ErrBerserkTooOld) {
@@ -165,6 +182,45 @@ those tools are updated.`,
 		}
 		return nil
 	},
+}
+
+// newerSelf reports whether berserk's own file was replaced since it started,
+// and where it is.
+func newerSelf() (string, bool) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", false
+	}
+	running, err := os.Stat("/proc/self/exe") // works for a deleted file too
+	if err != nil {
+		return "", false
+	}
+	now, err := os.Stat(exe)
+	return exe, err == nil && !os.SameFile(running, now)
+}
+
+// goOnWith leaves the rest of the full update to the berserk that pacman just
+// installed: the catalog it's about to get may be made for that one. It only
+// uses flags every version has.
+func goOnWith(exe string, failed int32) error {
+	printInfo("berserk itself was updated; the new version does the rest")
+	args := []string{"update", "--tools"}
+	if configDir() != defaultConfigDir {
+		args = append(args, "--config", configDir())
+	}
+	if yes, _ := rootCmd.PersistentFlags().GetBool("yes"); yes {
+		args = append(args, "--yes")
+	}
+	c := exec.Command(exe, args...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err := c.Run()
+	if err != nil {
+		return fmt.Errorf("updating the tools with the new berserk: %w", err)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d update(s) failed", failed)
+	}
+	return nil
 }
 
 // splitInstalled separates the tools that are installed from the names of those

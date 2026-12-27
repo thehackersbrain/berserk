@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/pterm/pterm"
@@ -35,9 +36,10 @@ func Execute() {
 }
 
 // defaultConfigDir is the canonical install location for berserk's config dir.
+// A variable so tests can replace it; it has to stay a plain string for that.
 // Override with --config <dir>. The dir holds config.yaml plus one or more
 // tool catalog yaml files (any *.yaml or *.yml that isn't named config.yaml).
-const defaultConfigDir = "/usr/share/berserk"
+var defaultConfigDir = "/usr/share/berserk"
 
 // checkDistro stops every command on systems berserk doesn't support. Help
 // and --version don't go through it, because cobra handles them earlier.
@@ -75,7 +77,7 @@ func init() {
 // Explicit --config wins; otherwise we use the default install path.
 func configDir() string {
 	if f := rootCmd.PersistentFlags().Lookup("config"); f != nil && f.Changed {
-		return f.Value.String()
+		return filepath.Clean(f.Value.String())
 	}
 	return defaultConfigDir
 }
@@ -105,14 +107,15 @@ func loadContext() (*registry.Registry, installer.Options, error) {
 		return nil, opts, fmt.Errorf("loading registry from %s: %w\n\trun %s to get the tools catalog", dir, err, pterm.Green("berserk sync"))
 	}
 
-	// Config keys come from <dir>/config.yaml (flat schema). GITHUB_TOKEN
-	// in the env still wins because it's the way most CI users set it.
+	// GITHUB_TOKEN in the env still wins over the config because it's the way
+	// most CI users set it.
+	if reg.Config, err = loadConfig(dir); err != nil {
+		return nil, opts, err
+	}
 	if opts.GithubToken == "" {
 		opts.GithubToken = reg.Config.GithubToken
 	}
-	if reg.Config.InstallDir != "" {
-		opts.InstallDir = reg.Config.InstallDir
-	}
+	opts.InstallDir = expandTilde(reg.Config.InstallDir)
 	installer.SetVerbose(reg.Config.Verbose)
 
 	return reg, opts, nil

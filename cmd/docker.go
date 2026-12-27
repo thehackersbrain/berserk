@@ -11,11 +11,10 @@ import (
 	"github.com/pterm/pterm"
 	"github.com/thehackersbrain/berserk/internal/docker"
 	"github.com/thehackersbrain/berserk/internal/registry"
-	"gopkg.in/yaml.v3"
 )
 
 // dockerDataDir returns the absolute root for container volume mounts —
-// `docker_data_dir` from <cfgDir>/config.yaml if set, else ~/berserk.
+// `docker_data_dir` from the config if set, else ~/berserk.
 // Used by --docker-clean to know what to delete.
 //
 // cfgDir is passed through (rather than calling configDir() internally) so
@@ -30,26 +29,11 @@ func dockerDataDir(cfgDir string) string {
 // rewriteBtweakPaths so display lines stay tilde-pretty rather than
 // echoing $HOME at the user.
 func displayDockerDataDir(cfgDir string) string {
-	if raw := readDockerDataDirOverride(cfgDir); raw != "" {
-		return raw
+	// A config that can't be read counts as one that doesn't set it.
+	if cfg, err := loadConfig(cfgDir); err == nil && strings.TrimSpace(cfg.DockerDataDir) != "" {
+		return strings.TrimSpace(cfg.DockerDataDir)
 	}
 	return "~/berserk"
-}
-
-// readDockerDataDirOverride reads `docker_data_dir` from <cfgDir>/config.yaml.
-// Returns "" when unset, missing, or unparseable — caller falls back to default.
-func readDockerDataDirOverride(cfgDir string) string {
-	data, err := os.ReadFile(filepath.Join(cfgDir, "config.yaml"))
-	if err != nil {
-		return ""
-	}
-	var cfg struct {
-		DockerDataDir string `yaml:"docker_data_dir"`
-	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(cfg.DockerDataDir)
 }
 
 // expandTilde resolves a leading "~/" against $HOME. Absolute paths and

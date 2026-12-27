@@ -185,19 +185,12 @@ func LoadDir(dir string) (*Registry, error) {
 
 	// Load config.yaml (flat schema, optional). Catalog files never carry
 	// runtime config so this is the one file we read separately, before
-	// folding everything else in. It may use environment variables, such as
-	// `github_token: $GITHUB_TOKEN`.
-	configPath := filepath.Join(dir, "config.yaml")
-	if data, err := os.ReadFile(configPath); err == nil {
-		expanded := os.ExpandEnv(string(data))
-		var cfg Config
-		if err := yaml.Unmarshal([]byte(expanded), &cfg); err != nil {
-			return nil, fmt.Errorf("parsing %s: %w", configPath, err)
-		}
-		merged.Config = cfg
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("reading %s: %w", configPath, err)
+	// folding everything else in.
+	cfg, err := LoadConfig(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		return nil, err
 	}
+	merged.Config = cfg
 
 	seenTool := map[string]string{}
 	seenProfile := map[string]string{}
@@ -245,10 +238,6 @@ func LoadDir(dir string) (*Registry, error) {
 			seenCategory[cat.Name] = p
 			merged.Categories = append(merged.Categories, cat)
 		}
-	}
-
-	if merged.Config.InstallDir == "" {
-		merged.Config.InstallDir = "/usr/local/bin"
 	}
 
 	if err := merged.Validate(); err != nil {
@@ -766,4 +755,27 @@ func SearchSlice(tools []Tool, opts SearchOpts) []Tool {
 		out[i] = h.tool
 	}
 	return out
+}
+
+// LoadConfig reads config files on top of each other: a key set in a later one
+// wins. Missing files are fine. They may use environment variables, such as
+// `github_token: $GITHUB_TOKEN`.
+func LoadConfig(files ...string) (Config, error) {
+	var cfg Config
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return Config{}, fmt.Errorf("reading %s: %w", f, err)
+		}
+		if err := yaml.Unmarshal([]byte(os.ExpandEnv(string(data))), &cfg); err != nil {
+			return Config{}, fmt.Errorf("parsing %s: %w", f, err)
+		}
+	}
+	if cfg.InstallDir == "" {
+		cfg.InstallDir = "/usr/local/bin"
+	}
+	return cfg, nil
 }

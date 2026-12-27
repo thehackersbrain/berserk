@@ -15,6 +15,7 @@
 #   tags           "<git url> <tag>", what `git ls-remote --tags` lists
 #   npm-scripts    npm packages with an install script
 #   repo-packages  what pacman's repos have
+#   new-berserk    the berserk that `pacman -Syu` brings
 #   aur-updates    what `paru -Qua` lists
 #   pacman-owns    "<path below usr> <package>", files that belong to pacman
 #   upstream/<repo>  files a git clone or pull brings
@@ -39,7 +40,7 @@ if [[ -f $FAKE/fail ]]; then
   while IFS= read -r pat; do
     # shellcheck disable=SC2053 # a glob on purpose
     if [[ $line == $pat ]]; then
-      echo "fake: made to fail: $line" >&2
+      echo "error: made to fail: $line" >&2
       exit 1
     fi
   done <"$FAKE/fail"
@@ -423,8 +424,15 @@ gem)
   ;;
 
 git)
-  dir=''
+  dir='' trusted=''
+  if [[ ${1-} == -c && $2 == safe.directory=* ]]; then trusted=${2#*=} && shift 2; fi
   if [[ ${1-} == -C ]]; then dir=$2 && shift 2; fi
+  # /usr/share/berserk is root's, and git won't read somebody else's repo.
+  if [[ $dir == "$FAKE_OPT/.catalog" && -z ${FAKE_AS_ROOT-} && $trusted != "$dir" ]]; then
+    die 128 "fatal: detected dubious ownership in repository at '$dir'"
+  fi
+  edited() { [[ -e $dir/.git/config.yaml ]] && ! diff -q "$dir/config.yaml" "$dir/.git/config.yaml" >/dev/null; }
+  keep_config() { [[ ! -e $1/config.yaml ]] || cp "$1/config.yaml" "$1/.git/config.yaml"; } # as committed
   bring() { # bring <url> <dir>: copy upstream's current files
     local repo=${1##*/}
     [[ ! -d $FAKE/upstream/${repo%.git} ]] || cp -R "$FAKE/upstream/${repo%.git}/." "$2/"
@@ -443,6 +451,7 @@ git)
     echo "$1 $branch" >"$2/.git/origin"
     lookup "$1" "$1" && commit "$version" >"$2/.git/commit"
     bring "$1" "$2"
+    keep_config "$2"
     ;;
   pull)
     [[ $# == 1 || "$*" == "pull --ff-only" ]] || unexpected "unknown option"
@@ -450,7 +459,12 @@ git)
     [[ -d $dir ]] || die 128 "fatal: cannot change to '$dir': No such file or directory"
     [[ -d $dir/.git ]] || die 128 "fatal: not a git repository"
     read -r url _ <"$dir/.git/origin"
+    if edited; then
+      echo "error: Your local changes to the following files would be overwritten by merge: config.yaml" >&2
+      exit 1
+    fi
     bring "$url" "$dir"
+    keep_config "$dir"
     lookup "$url" "$url" && commit "$version" >"$dir/.git/commit"
     ;;
   ls-remote)
@@ -467,6 +481,11 @@ git)
     else
       unexpected "unknown option"
     fi
+    ;;
+  diff)
+    inside "$dir"
+    [[ $* == "diff --quiet HEAD -- config.yaml" ]] || unexpected "unknown option"
+    ! edited
     ;;
   rev-parse)
     inside "$dir"
@@ -525,6 +544,7 @@ pacman)
       ((${#names[@]})) || unexpected "nothing to install"
     else
       for p in $(installed pacman); do upgrade pacman "$p" "$FAKE/usr/bin"; done
+      [[ ! -e $FAKE/new-berserk ]] || mv "$FAKE/new-berserk" "$FAKE/usr/bin/berserk"
     fi
     for p in ${names[@]+"${names[@]}"}; do
       in_repos "${p##*/}" || die 1 "error: target not found: $p"

@@ -2,8 +2,11 @@
 package installer
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -32,8 +35,16 @@ func runCmd(name string, args ...string) error {
 	return nil
 }
 
-// canWrite reports whether the current user can write to dir.
+// canWrite reports whether the current user can write to dir, or create it.
 func canWrite(dir string) bool {
+	for {
+		_, err := os.Stat(dir)
+		if parent := filepath.Dir(dir); errors.Is(err, fs.ErrNotExist) && parent != dir {
+			dir = parent
+			continue
+		}
+		break
+	}
 	tmp, err := os.CreateTemp(dir, ".berserk-probe-*")
 	if err != nil {
 		return false

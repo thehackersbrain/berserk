@@ -83,3 +83,20 @@ func TestRewriteDataDirPaths(t *testing.T) {
 		t.Errorf("custom data dir:\n got %q\nwant %q", got, want)
 	}
 }
+
+func TestDataDirFromTheUsersConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, "berserk"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "berserk/config.yaml"), []byte("docker_data_dir: /srv/data\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := dockerDataDir(defaultConfigDir); got != "/srv/data" {
+		t.Errorf("got %q", got)
+	}
+	if got := displayDockerDataDir(t.TempDir()); got != "~/berserk" {
+		t.Errorf("with --config: got %q", got)
+	}
+}

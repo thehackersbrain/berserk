@@ -81,13 +81,16 @@ to get the current catalog.
 
 ## Configuration
 
-`config.yaml` is a single flat-keyed YAML file (no `config:` wrapper) read
-from the config dir on every invocation. Every key is optional — omitted
-keys fall back to the defaults below. Environment variables such as
-`$GITHUB_TOKEN` are expanded in this file, but not in the catalog files.
+Your settings go in `~/.config/berserk/config.yaml`, a single flat-keyed YAML
+file (no `config:` wrapper). Every key is optional: what you leave out comes from
+the catalog's own `/usr/share/berserk/config.yaml`, then from the defaults below.
+Don't edit the catalog's file, because `berserk sync` updates it with git, and
+your changes can block that. With `--config <dir>`, only the `config.yaml` in that
+directory is read. Environment variables such as `$GITHUB_TOKEN` are expanded in
+these files, but not in the catalog files.
 
 ```yaml
-# config.yaml
+# ~/.config/berserk/config.yaml
 github_token:    ghp_xxxxxxxxxxxx       # default: ""  (env GITHUB_TOKEN wins)
 install_dir:     /usr/local/bin         # default: /usr/local/bin
 parallel:        true                   # default: false
@@ -98,7 +101,7 @@ docker_data_dir: ~/berserk              # default: ~/berserk
 | key | type | default | effect |
 | --- | --- | --- | --- |
 | `github_token` | string | `""` | Auth token used by the `binary` installer's GitHub Release downloader (raises the unauthenticated 60 req/h rate limit). `$GITHUB_TOKEN` in the env overrides this — convenient for CI without leaking the token into config files. |
-| `install_dir` | string | `/usr/local/bin` | Where the `binary` installer drops downloaded executables. Needs write access (berserk shells out to `sudo install` when the dir isn't user-writable). |
+| `install_dir` | string | `/usr/local/bin` | Where the `binary` installer drops downloaded executables. Created if missing, and written with `sudo install` when it isn't yours. A leading `~/` is your home. |
 | `parallel` | bool | `false` | Fan out per-tool install/update across goroutines. `pacman` calls are still serialized through a single mutex — only the lookup/download/extract phases parallelize. |
 | `verbose` | bool | `false` | Print each command (`pipx install ...`, `cargo install ...`) before running it. The output of the commands themselves is always shown. |
 | `docker_data_dir` | string | `~/berserk` | Root directory for container volume mounts. The container catalog references `~/btweak/{containers,docker}/...` paths (the Python predecessor's layout); berserk rewrites the `~/btweak/` prefix to `<docker_data_dir>/` at runtime. Set this to relocate persistent container data — e.g. to a non-home volume or shared mount. Leading `~/` is expanded against `$HOME`; absolute paths are used as-is. `berserk --docker-clean` deletes `<docker_data_dir>/{docker,containers}`. |
@@ -356,11 +359,14 @@ you've edited is never touched. To turn it off:
 2. Runs `sudo pacman -Syu`. If it fails or you cancel it, the update stops here.
 3. Lists AUR updates and asks before handing them to `paru -Sua`. This always asks,
    even with `--yes`; without a terminal they are only listed. `--no-aur` skips it.
-4. Updates the tools berserk installed.
+4. Updates the tools catalog, as `berserk sync` does. If that fails, it goes on with the one that's there.
+5. Updates the tools berserk installed.
 
-Only step 4 needs the catalog. If berserk can't use it, because it's missing, broken or made for a newer berserk, the first three steps still run and the update ends with an error about the tools.
+If step 2 brought a new berserk, that one does the last two steps.
 
-`berserk update --tools` runs only step 4, which fires every backend updater in parallel:
+Only step 5 needs a catalog. If berserk can't use it, because it's missing, broken or made for a newer berserk, the steps before it still run and the update ends with an error about the tools.
+
+`berserk update --tools` runs only steps 4 and 5. Step 5 runs every backend updater in parallel:
 
 - `pipx upgrade-all`
 - `cargo install-update -a` (requires the `cargo-install-update` crate; `berserk doctor` will install it)

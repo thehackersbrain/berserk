@@ -53,11 +53,11 @@ func HasUpstream(tool registry.Tool) bool {
 // installs the last commit of a repo's default branch.
 func Latest(tool registry.Tool) (Upstream, error) {
 	if tool.Installer == "pipx" {
-		commit, err := lastCommit(gitCloneURL(tool), "HEAD")
+		commit, err := LastCommit(gitCloneURL(tool), "HEAD")
 		return Upstream{Commit: commit}, err
 	}
 	if tool.Installer == "custom" && tool.Branch != "" {
-		commit, err := lastCommit(gitCloneURL(tool), "refs/heads/"+tool.Branch)
+		commit, err := LastCommit(gitCloneURL(tool), "refs/heads/"+tool.Branch)
 		return Upstream{Commit: commit}, err
 	}
 	var tag string
@@ -134,7 +134,8 @@ func newestTag(url string) (string, error) {
 	return newest, nil
 }
 
-func lastCommit(url, ref string) (string, error) {
+// LastCommit asks a git repo which commit a ref such as HEAD is at.
+func LastCommit(url, ref string) (string, error) {
 	out, err := lsRemote(url, ref)
 	if err != nil {
 		return "", err
