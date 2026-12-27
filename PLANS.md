@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phase 0 in progress**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phase 0 done, phase 1 next**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -83,7 +83,7 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 - [x] **Every backend.** Install, update and remove, each succeeding and failing. Check the commands run, the exit code, the message and the state file.
 - [x] **Custom steps** through a real `bash`: variables, `cd`, heredocs, `awk '{print $2}'`, and a `curl | bash` whose download fails.
 - [x] **The rest.** Parallel installs under the race detector, `doctor`'s PATH edits in a temp home, and `conflict`'s parsing.
-- [ ] **`check-catalog`** in `berserk-toolings/berserk-dev-tools`: compares the version each entry would install with the newest one upstream, for every backend and pacman too. It flags entries that are behind, can't be installed, or compile when upstream has a prebuilt binary. It also loads the catalog with berserk itself and runs `bash -n` on custom steps. It learns the new fields as phases 2 and 3 add them. Run by hand before catalog pushes and when reviewing a PR; it can check a single file. It needs the network, so it's not in CI.
+- [x] **`check-catalog`** in `berserk-toolings/berserk-dev-tools`: compares the version each entry would install with the newest one upstream, for every backend and pacman too. It flags entries that are behind, can't be installed, or compile when upstream has a prebuilt binary. It also loads the catalog with berserk itself and runs `bash -n` on custom steps. It learns the new fields as phases 2 and 3 add them. Run by hand before catalog pushes and when reviewing a PR; it can check a single file. It needs the network, so it's not in CI.
 
 ### Known failures
 
@@ -238,3 +238,7 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - gem tools aren't on `PATH` after an install: `~/.local/share/gem/ruby/<version>/bin` isn't in Berserk Arch's zshrc, only `doctor` adds it. Item 6 can say so, item 17 adds the other missing folder to the zshrc.
 - For item 2: en-croissant's first step runs `set -eu`, `cd "$(mktemp -d)"` and `trap 'rm -rf "$(pwd)"' EXIT`. In one shared shell that trap only fires after the last step, in whatever folder the shell is in by then, so berserk can't use an EXIT trap of its own to see whether all steps ran, and a later `cd` in such an entry would delete the wrong folder.
 - Under `go test -race` the end-to-end tests build berserk itself with the race detector, so races in its parallel installs fail the test that ran it. The fakes' environment sets `GORACE=atexit_sleep_ms=0`: without it every berserk run takes a second longer.
+- `check-catalog` on today's catalog, 120 entries in 36 seconds: 30 to fix, 8 warnings. It finds everything phase 4 lists as behind, compiled or broken, plus three things that aren't there:
+  - **prowler** gets 3.11.3, because PyPI's newer versions (5.55.0) don't allow Arch's Python 3.14. With `python_version: "3.12"` or `"3.13"` it would get the latest, if that Python is installed.
+  - exiftool (13.68, upstream 13.71) and steghide (0.5.1, 0.5.1.1) are behind in pacman's repos too.
+  - name-that-hash moved to `bee-san/Name-That-Hash`; the redirect still works.
