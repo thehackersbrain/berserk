@@ -1,0 +1,426 @@
+#!/bin/bash
+# Stands in for every command berserk runs during the end-to-end tests. Each
+# fake is a symlink to this file, named after the command (fakes_test.go makes
+# them). Exit codes and quirks were copied from the real tools in December 2026:
+# npm 12.2, pipx 1.22, cargo 1.101, gem 3.x and pacman 7.
+#
+# Everything lives under $FAKE, a temp dir of the running test:
+#   log            one line per command berserk ran
+#   fail           glob patterns; a matching command fails
+#   unexpected     commands no fake knows. Any line here fails the test
+#   provides       "<source> <package> <command>...", when the names differ
+#   latest         "<source> <version>", what upstream has now (default 1.0.0)
+#   npm-scripts    npm packages with an install script
+#   repo-packages  what pacman's repos have
+#   aur-updates    what `paru -Qua` lists
+#   upstream/<repo>  files a git clone or pull brings
+#   db/<manager>/<package>  what's installed: "<source> <version> <command>..."
+#   usr            stands in for /usr
+set -u
+name=${0##*/}
+
+line=$name
+for a in "$@"; do
+  if [[ -z $a || $a == *[[:space:]]* ]]; then line+=" '$a'"; else line+=" $a"; fi
+done
+# sudo already logged what it runs.
+[[ -n ${FAKE_AS_ROOT-} ]] || printf '%s\n' "$line" >>"$FAKE/log"
+
+if [[ -f $FAKE/fail ]]; then
+  while IFS= read -r pat; do
+    # shellcheck disable=SC2053 # a glob on purpose
+    if [[ $line == $pat ]]; then
+      echo "fake: made to fail: $line" >&2
+      exit 1
+    fi
+  done <"$FAKE/fail"
+fi
+
+unexpected() {
+  printf '%s (%s)\n' "$line" "$1" >>"$FAKE/unexpected"
+  echo "fake $name: $1: $line" >&2
+  exit 99
+}
+
+die() { # die <exit code> <message>
+  echo "$2" >&2
+  exit "$1"
+}
+
+inside() { # refuse paths outside the test's temp dir
+  [[ $1 == "$FAKE"/* && $1 != *..* ]] || unexpected "path outside the test dir"
+}
+
+# lookup <source> <default package>: sets pkg, bins and version.
+lookup() {
+  local key rest
+  pkg=$2 bins=("$2") version=1.0.0
+  if [[ -f $FAKE/provides ]]; then
+    while read -r key rest; do
+      [[ $key == "$1" ]] || continue
+      read -r pkg rest <<<"$rest"
+      read -ra bins <<<"$rest"
+    done <"$FAKE/provides"
+  fi
+  if [[ -f $FAKE/latest ]]; then
+    while read -r key rest; do
+      [[ $key == "$1" ]] && version=$rest
+    done <"$FAKE/latest"
+  fi
+}
+
+record() { # record <manager> <source>
+  mkdir -p "$FAKE/db/$1"
+  echo "$2 $version ${bins[*]}" >"$FAKE/db/$1/$pkg"
+}
+
+put_bins() { # put_bins <dir>
+  local b
+  mkdir -p "$1"
+  for b in "${bins[@]}"; do
+    printf '#!/bin/sh\necho "%s %s from %s"\n' "$b" "$version" "$name" >"$1/$b"
+    chmod 755 "$1/$b"
+  done
+}
+
+forget() { # forget <manager> <package> <bin dir>
+  local b
+  read -r _ _ rest <"$FAKE/db/$1/$2"
+  for b in $rest; do rm -f "$3/$b"; done
+  rm -f "$FAKE/db/$1/$2"
+}
+
+installed() { # installed <manager>: package names, one per line
+  local f
+  for f in "$FAKE/db/$1"/*; do [[ -e $f ]] && echo "${f##*/}"; done
+}
+
+upgrade() { # upgrade <manager> <package> <bin dir>: to upstream's latest
+  read -r src _ <"$FAKE/db/$1/$2"
+  lookup "$src" "$2"
+  put_bins "$3"
+  record "$1" "$src"
+}
+
+need_root() { # need_root <exit code> <message>
+  [[ -n ${FAKE_AS_ROOT-} ]] || die "$1" "$2"
+}
+
+case $name in
+sudo)
+  [[ ${1-} == -n ]] && shift
+  [[ ${1-} == -v ]] && exit 0
+  [[ -n ${1-} && $1 != -* ]] || unexpected "unknown option"
+  if [[ ! -e $FAKE/fakes/$1 ]]; then
+    # A real tool such as mkdir or install: keep it inside the test dir.
+    for a in "${@:2}"; do
+      [[ $a == /* || $a == *..* ]] && inside "$a"
+    done
+  fi
+  FAKE_AS_ROOT=1 exec "$@"
+  ;;
+
+npm)
+  prefix=$FAKE/usr scripts=blocked words=()
+  while (($#)); do
+    case $1 in
+    -g) ;;
+    --prefix) prefix=$2 && shift ;;
+    --prefix=*) prefix=${1#*=} ;;
+    --dangerously-allow-all-scripts) scripts=ran ;;
+    --version) echo 12.2.3 && exit ;;
+    -*) unexpected "unknown option" ;;
+    *) words+=("$1") ;;
+    esac
+    shift
+  done
+  inside "$prefix"
+  modules=$prefix/lib/node_modules
+  if [[ ${words[*]-} == "config get prefix" ]]; then echo "$prefix" && exit; fi
+  case ${words[0]-} in install | update | uninstall) ;; *) unexpected "unknown command" ;; esac
+  [[ $prefix != "$FAKE/usr" ]] || need_root 243 "npm error code EACCES"
+
+  npm_install() { # npm_install <package without version>
+    lookup "$1" "$1"
+    [[ $pkg != "$1" || ${bins[0]} != "$1" ]] || bins=("${1##*/}")
+    dir=$modules/$1
+    rm -rf "$dir" && mkdir -p "$dir" "$prefix/bin"
+    printf '{"name": "%s", "version": "%s"}\n' "$1" "$version" >"$dir/package.json"
+    put_bins "$dir/bin"
+    for b in "${bins[@]}"; do ln -sf "$dir/bin/$b" "$prefix/bin/$b"; done
+    if grep -qxF "$1" "$FAKE/npm-scripts" 2>/dev/null; then
+      if [[ $scripts == ran ]]; then
+        touch "$dir/built"
+      else
+        # npm 12 only warns, and exits 0.
+        echo "npm warn install-scripts 1 package had install scripts blocked because they are not covered by allowScripts:" >&2
+        echo "npm warn install-scripts   $1@$version (install: node-gyp rebuild)" >&2
+      fi
+    fi
+  }
+
+  case ${words[0]-} in
+  install)
+    ((${#words[@]} > 1)) || unexpected "nothing to install"
+    for spec in "${words[@]:1}"; do
+      [[ $spec == ?*@* ]] && spec=${spec%@*}
+      npm_install "$spec"
+    done
+    ;;
+  update)
+    # Without names it takes every global package, pacman's included.
+    if ((${#words[@]} == 1)); then
+      for f in "$modules"/*/package.json "$modules"/@*/*/package.json; do
+        [[ -e $f ]] || continue
+        f=${f#"$modules"/}
+        words+=("${f%/package.json}")
+      done
+    fi
+    for p in "${words[@]:1}"; do npm_install "$p"; done
+    ;;
+  uninstall)
+    for p in "${words[@]:1}"; do
+      [[ $p != ?*@* ]] || die 1 "npm error code ERMARGS
+npm error Remove arguments must only contain package names, eg:"
+    done
+    for p in "${words[@]:1}"; do
+      # Not being there isn't an error.
+      [[ -d $modules/$p ]] || continue
+      for l in "$prefix"/bin/*; do
+        [[ $(readlink "$l") == "$modules/$p"/* ]] && rm -f "$l"
+      done
+      rm -rf "${modules:?}/$p"
+    done
+    ;;
+  esac
+  ;;
+
+pipx)
+  bin=$HOME/.local/bin
+  case ${1-} in
+  --version) echo 1.22.0 ;;
+  list)
+    [[ ${2-} == --short ]] || unexpected "unknown option"
+    for p in $(installed pipx); do
+      read -r _ version _ <"$FAKE/db/pipx/$p"
+      echo "$p $version"
+    done
+    ;;
+  install)
+    shift
+    force='' src=''
+    while (($#)); do
+      case $1 in
+      --force) force=1 ;;
+      --python) shift ;;
+      -*) unexpected "unknown option" ;;
+      *) src=$1 ;;
+      esac
+      shift
+    done
+    [[ -n $src ]] || unexpected "nothing to install"
+    lookup "$src" "${src##*/}"
+    if [[ -z $force && -e $FAKE/db/pipx/$pkg ]]; then
+      # Does nothing, and exits 0.
+      echo "'$pkg' is already installed. Not modifying existing installation."
+      exit 0
+    fi
+    put_bins "$bin"
+    record pipx "$src"
+    ;;
+  uninstall)
+    [[ -e $FAKE/db/pipx/${2-} ]] || die 1 "Nothing to uninstall for ${2-}"
+    forget pipx "$2" "$bin"
+    ;;
+  upgrade-all) for p in $(installed pipx); do upgrade pipx "$p" "$bin"; done ;;
+  upgrade-shared) ;;
+  *) unexpected "unknown command" ;;
+  esac
+  ;;
+
+cargo)
+  bin=$HOME/.cargo/bin
+  case "$*" in
+  --version) echo "cargo 1.101.0" ;;
+  "install --list")
+    for p in $(installed cargo); do
+      read -r _ version rest <"$FAKE/db/cargo/$p"
+      echo "$p v$version:"
+      printf '    %s\n' $rest
+    done
+    ;;
+  "install-update -a")
+    [[ -x $(type -P cargo-install-update) ]] || die 101 "error: no such command: \`install-update\`"
+    for p in $(installed cargo); do upgrade cargo "$p" "$bin"; done
+    ;;
+  "install --force "* | "install "*)
+    p=${*: -1}
+    (($# == 2)) || [[ $# == 3 && $2 == --force ]] || unexpected "unknown option"
+    [[ $p != -* ]] || unexpected "unknown option"
+    lookup "$p" "$p"
+    [[ $p != cargo-update ]] || bins=(cargo-install-update)
+    if [[ $2 != --force && -e $FAKE/db/cargo/$pkg ]]; then
+      read -r _ have _ <"$FAKE/db/cargo/$pkg"
+      if [[ $have == "$version" ]]; then
+        echo "Ignored package \`$pkg v$have\` is already installed, use --force to override"
+        exit 0
+      fi
+    fi
+    put_bins "$bin"
+    record cargo "$p"
+    ;;
+  "uninstall "*)
+    [[ -e $FAKE/db/cargo/$2 ]] || die 101 "error: package ID specification \`$2\` did not match any packages"
+    forget cargo "$2" "$bin"
+    ;;
+  *) unexpected "unknown command" ;;
+  esac
+  ;;
+
+go)
+  case ${1-} in
+  version) echo "go version go1.27.5 linux/amd64" ;;
+  install)
+    (($# == 2)) && [[ $2 == ?*@?* ]] || unexpected "go install needs one package@version"
+    p=${2%@*}
+    b=$p
+    # github.com/o/tool/v2 builds a command called tool.
+    [[ ${b##*/} =~ ^v[0-9]+$ ]] && b=${b%/*}
+    lookup "$p" "${b##*/}"
+    put_bins "${GOBIN:-${GOPATH:-$HOME/go}/bin}"
+    ;;
+  *) unexpected "unknown command" ;;
+  esac
+  ;;
+
+gem)
+  userdir=$HOME/.local/share/gem/ruby/3.4.0
+  case "$*" in
+  --version) echo 3.6.9 ;;
+  env) echo "  - USER INSTALLATION DIRECTORY: $userdir" ;;
+  list)
+    for p in $(installed gem); do
+      read -r _ version _ <"$FAKE/db/gem/$p"
+      echo "$p ($version)"
+    done
+    ;;
+  "install --user-install "*)
+    (($# == 3)) || unexpected "one gem at a time"
+    lookup "$3" "$3"
+    put_bins "$userdir/bin"
+    record gem "$3"
+    ;;
+  "update --user-install "*)
+    (($# == 3)) || unexpected "one gem at a time"
+    if [[ -e $FAKE/db/gem/$3 ]]; then
+      upgrade gem "$3" "$userdir/bin"
+    else
+      echo "Gems not currently installed: $3" # and exits 0
+    fi
+    ;;
+  "uninstall "*)
+    (($# == 2)) || unexpected "one gem at a time"
+    if [[ -e $FAKE/db/gem/$2 ]]; then
+      forget gem "$2" "$userdir/bin"
+    else
+      echo "Gem '$2' is not installed" # and exits 0
+    fi
+    ;;
+  *) unexpected "unknown command" ;;
+  esac
+  ;;
+
+git)
+  dir=''
+  if [[ ${1-} == -C ]]; then dir=$2 && shift 2; fi
+  bring() { # bring <url> <dir>: copy upstream's current files
+    local repo=${1##*/}
+    [[ ! -d $FAKE/upstream/${repo%.git} ]] || cp -R "$FAKE/upstream/${repo%.git}/." "$2/"
+  }
+  case ${1-} in
+  clone)
+    shift
+    branch=''
+    if [[ ${1-} == --branch ]]; then branch=$2 && shift 2; fi
+    (($# == 2)) && [[ $1 != -* ]] || unexpected "unknown option"
+    inside "$2"
+    [[ ! -e $2 ]] || die 128 "fatal: destination path '$2' already exists and is not an empty directory."
+    [[ -d ${2%/*} && -w ${2%/*} ]] || die 128 "fatal: could not create work tree dir '$2': Permission denied"
+    mkdir -p "$2/.git"
+    echo "$1 $branch" >"$2/.git/origin"
+    bring "$1" "$2"
+    ;;
+  pull)
+    [[ $# == 1 || "$*" == "pull --ff-only" ]] || unexpected "unknown option"
+    inside "$dir"
+    [[ -d $dir ]] || die 128 "fatal: cannot change to '$dir': No such file or directory"
+    [[ -d $dir/.git ]] || die 128 "fatal: not a git repository"
+    read -r url _ <"$dir/.git/origin"
+    bring "$url" "$dir"
+    ;;
+  *) unexpected "unknown command" ;;
+  esac
+  ;;
+
+python3)
+  [[ "${*:1:2}" == "-m venv" && $# == 3 ]] || unexpected "only -m venv is known"
+  inside "$3"
+  mkdir -p "$3/bin"
+  ln -sf "$FAKE/fakes/python3" "$3/bin/python"
+  ln -sf "$FAKE/fakes/pip" "$3/bin/pip"
+  ;;
+
+pip) [[ ${1-} == install ]] || unexpected "unknown command" ;;
+
+pacman)
+  op=${1-} names=()
+  for a in "${@:2}"; do
+    case $a in
+    --needed | --noconfirm | --print-format | %n | --) ;;
+    -*) unexpected "unknown option" ;;
+    *) names+=("$a") ;;
+    esac
+  done
+  in_repos() { grep -qxF -- "$1" "$FAKE/repo-packages" 2>/dev/null; }
+  as_root() { need_root 1 "error: you cannot perform this operation unless you are root."; }
+  case $op in
+  -Spdd)
+    in_repos "${names[0]##*/}" || die 1 "error: target not found: ${names[0]}"
+    echo "${names[0]##*/}"
+    ;;
+  -S | -Syu)
+    as_root
+    if [[ $op == -S ]]; then ((${#names[@]})) || unexpected "nothing to install"; fi
+    for p in ${names[@]+"${names[@]}"}; do
+      in_repos "${p##*/}" || die 1 "error: target not found: $p"
+    done
+    for p in ${names[@]+"${names[@]}"}; do
+      lookup "${p##*/}" "${p##*/}"
+      put_bins "$FAKE/usr/bin"
+      record pacman "${p##*/}"
+    done
+    ;;
+  -Rns)
+    as_root
+    for p in "${names[@]}"; do
+      [[ -e $FAKE/db/pacman/$p ]] || die 1 "error: target not found: $p"
+    done
+    for p in "${names[@]}"; do forget pacman "$p" "$FAKE/usr/bin"; done
+    ;;
+  *) unexpected "unknown operation" ;;
+  esac
+  ;;
+
+paru)
+  [[ -z ${FAKE_AS_ROOT-} ]] || unexpected "paru must never run as root"
+  case "$*" in
+  --version) echo "paru v2.1.0 - libalpm v16.0.1" ;;
+  -Qua) cat "$FAKE/aur-updates" 2>/dev/null ;; # exits 1 when there's nothing
+  -Sua) rm -f "$FAKE/aur-updates" ;;
+  "-S --aur -- "*) (($# == 4)) || unexpected "one package at a time" ;;
+  *) unexpected "unknown operation" ;;
+  esac
+  ;;
+
+*) unexpected "no such fake" ;;
+esac

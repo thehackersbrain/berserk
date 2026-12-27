@@ -1,14 +1,12 @@
 package cmd
 
 // End-to-end tests: build the real binary once and drive it as a user
-// would, against throwaway catalogs. Nothing here touches the network,
-// docker or the system package manager: installs use --dry-run, and the
-// catalog's `run` commands are plain `echo`s that `berserk run` execs via
+// would, against throwaway catalogs and a fake system (fakes_test.go).
+// Nothing here touches the network, docker or the real package managers, and
+// the catalog's `run` commands are plain `echo`s that `berserk run` execs via
 // /bin/sh.
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -153,29 +151,10 @@ type result struct {
 
 func (r result) out() string { return r.stdout + r.stderr }
 
+// bk runs berserk once on a fresh fake system.
 func bk(t *testing.T, cfg string, args ...string) result {
 	t.Helper()
-	home := t.TempDir()
-	full := append([]string{"--config", cfg}, args...)
-	c := exec.Command(bkBin, full...)
-	c.Env = []string{
-		"HOME=" + home,
-		"XDG_STATE_HOME=" + filepath.Join(home, "state"),
-		"PATH=" + os.Getenv("PATH"),
-		"NO_COLOR=1",
-		"TERM=dumb",
-	}
-	var so, se bytes.Buffer
-	c.Stdout, c.Stderr = &so, &se
-	err := c.Run()
-	code := 0
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		code = ee.ExitCode()
-	} else if err != nil {
-		t.Fatalf("running berserk: %v", err)
-	}
-	return result{so.String(), se.String(), code, home}
+	return newFakeOS(t).run(cfg, args...)
 }
 
 func mustContain(t *testing.T, r result, subs ...string) {
