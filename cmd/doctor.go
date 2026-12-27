@@ -356,14 +356,14 @@ func ensureGitInstallDir(dir, chownArg string) (bool, string) {
 		return true, dir + " ready"
 	}
 
-	mkCmd := exec.Command("sudo", "mkdir", "-p", dir)
+	mkCmd := installer.Command("sudo", "mkdir", "-p", dir)
 	mkCmd.Stdout = os.Stdout
 	mkCmd.Stderr = os.Stderr
 	if err := mkCmd.Run(); err != nil {
 		return false, fmt.Sprintf("sudo mkdir %s failed: %v", dir, err)
 	}
 
-	chCmd := exec.Command("sudo", "chown", chownArg, dir)
+	chCmd := installer.Command("sudo", "chown", chownArg, dir)
 	chCmd.Stdout = os.Stdout
 	chCmd.Stderr = os.Stderr
 	if err := chCmd.Run(); err != nil {

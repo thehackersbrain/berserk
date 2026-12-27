@@ -8,6 +8,7 @@
 # $FAKE_OPT, which stands in for /opt/berserk ($FAKE_USR is a link to $FAKE/usr):
 #   log            one line per command berserk ran
 #   fail           glob patterns; a matching command fails
+#   failed-logins  sudo commands that asked for a password without a terminal
 #   unexpected     commands no fake knows. Any line here fails the test
 #   provides       "<source> <package> <command>...", when the names differ
 #   latest         "<source> <version>", what upstream has now (default 1.0.0)
@@ -21,6 +22,11 @@
 set -u
 name=${0##*/}
 
+asks=yes
+if [[ $name == sudo && ${1-} == -n ]]; then # left out of the log
+  asks=no
+  shift
+fi
 line=$name
 for a in "$@"; do
   if [[ -z $a || $a == *[[:space:]]* ]]; then line+=" '$a'"; else line+=" $a"; fi
@@ -110,7 +116,9 @@ need_root() { # need_root <exit code> <message>
 
 case $name in
 sudo)
-  [[ ${1-} == -n ]] && shift
+  if [[ $asks == yes ]] && ! { : </dev/tty; } 2>/dev/null; then
+    echo "$line" >>"$FAKE/failed-logins"
+  fi
   [[ ${1-} == -v ]] && exit 0
   [[ -n ${1-} && $1 != -* ]] || unexpected "unknown option"
   if [[ ! -e $FAKE/fakes/$1 ]]; then

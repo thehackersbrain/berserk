@@ -11,6 +11,7 @@ import (
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/installer"
 )
 
 // runDockerClean is called when berserk --docker-clean is passed.
@@ -80,7 +81,7 @@ func runDockerClean(cmd *cobra.Command) error {
 				// so cleanup actually completes (matches btweak behavior).
 				if os.IsPermission(err) {
 					pterm.Info.Printfln("  (root-owned files detected; retrying with sudo)")
-					sudoCmd := exec.Command("sudo", "rm", "-rf", p)
+					sudoCmd := installer.Command("sudo", "rm", "-rf", p)
 					sudoCmd.Stdout = os.Stdout
 					sudoCmd.Stderr = os.Stderr
 					sudoCmd.Stdin = os.Stdin

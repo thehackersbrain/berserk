@@ -26,6 +26,7 @@
 - A failed download piped into a shell (`curl ... | bash`) no longer counts as installed.
 - Shell variables in `custom` steps reach the shell. berserk used to replace `$dir`, `$?` or awk's `$2` with nothing. Only `config.yaml` is still expanded.
 - `berserk update` still updates the system and the AUR when the catalog is missing, broken or too new, then reports that the tools weren't updated. `berserk self-update` no longer needs the catalog either.
+- berserk asks for the sudo password up front only when something it's about to do needs root. Without a terminal (scripts, cron), it no longer tries to ask: each try counted as a failed login, and three locked you out of sudo for ten minutes.
 - The usage text is shown only for wrong flags or arguments, not after every error.
 - `berserk doctor` checks `~/.local/bin` for npm, where berserk's npm tools are.
 

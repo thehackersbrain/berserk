@@ -8,6 +8,7 @@ import (
 	"os/exec"
 
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/installer"
 )
 
 const (
@@ -24,9 +25,9 @@ var syncCatalog = &cobra.Command{
 		switch {
 		case err == nil:
 			fmt.Fprintf(os.Stderr, "Pulling latest catalog in %s...\n", catalogTarget)
-			gcmd = exec.Command("sudo", "git", "-C", catalogTarget, "pull")
+			gcmd = installer.Command("sudo", "git", "-C", catalogTarget, "pull")
 		case errors.Is(err, fs.ErrNotExist):
-			gcmd = exec.Command("sudo", "git", "clone", catalogRepo, catalogTarget)
+			gcmd = installer.Command("sudo", "git", "clone", catalogRepo, catalogTarget)
 		default:
 			return fmt.Errorf("checking %s: %w", catalogTarget, err)
 		}

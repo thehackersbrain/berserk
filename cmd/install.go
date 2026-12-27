@@ -220,7 +220,11 @@ func toItems(tools []registry.Tool) []installItem {
 
 func runInstalls(items []installItem, opts installer.Options, parallel bool, st *state.State) error {
 	if !opts.DryRun {
-		installer.SudoKeepAlive()
+		tools := make([]registry.Tool, len(items))
+		for i, it := range items {
+			tools[i] = it.tool
+		}
+		askForSudo(tools, opts, st)
 	}
 
 	// Cache "is this tool already managed by some other package manager?"

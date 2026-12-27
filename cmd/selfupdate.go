@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -153,7 +152,7 @@ func downloadSelf(exe string) error {
 		// `install` copies (not renames) — works across filesystems and
 		// over a running binary on Linux (the kernel keeps the inode of
 		// the running text segment open; the path swap is fine).
-		installCmd := exec.Command("sudo", "install", "-m", "0755", tmp.Name(), exe)
+		installCmd := installer.Command("sudo", "install", "-m", "0755", tmp.Name(), exe)
 		installCmd.Stdin = os.Stdin
 		installCmd.Stdout = os.Stdout
 		installCmd.Stderr = os.Stderr

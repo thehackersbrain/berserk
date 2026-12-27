@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -140,6 +141,8 @@ func (s *fakeOS) exec(bin string, args ...string) result {
 	c := exec.Command(bin, args...)
 	c.Env = s.env()
 	c.Dir = s.home
+	// No terminal, wherever the tests run.
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	var so, se bytes.Buffer
 	c.Stdout, c.Stderr = &so, &se
 	err := c.Run()

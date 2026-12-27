@@ -3,6 +3,7 @@ package cmd
 import (
 	"os/exec"
 
+	"github.com/thehackersbrain/berserk/internal/installer"
 	"github.com/thehackersbrain/berserk/internal/registry"
 	"github.com/thehackersbrain/berserk/internal/state"
 )
@@ -42,6 +43,17 @@ func installedByBerserk(t registry.Tool, st *state.State) bool {
 	}
 	e, ok := st.Entry(t.Name)
 	return ok && e.Installer == t.Installer
+}
+
+// askForSudo asks for the password if any of the tools will need it.
+func askForSudo(tools []registry.Tool, opts installer.Options, st *state.State) {
+	for _, t := range tools {
+		opts.Installed = installedByBerserk(t, st)
+		if installer.NeedsRoot(t, opts) {
+			installer.AskForSudo()
+			return
+		}
+	}
 }
 
 // loadStateOrWarn loads state and surfaces a non-fatal warning on failure.

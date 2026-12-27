@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -86,18 +87,12 @@ those tools are updated.`,
 			if len(unknown) > 0 {
 				return fmt.Errorf("unknown tool(s): %s", strings.Join(unknown, ", "))
 			}
-			if !opts.DryRun {
-				installer.SudoKeepAlive()
-			}
 			// Parity with install + the --profile branch: honor parallel.
 			failed.Store(updateAll(tools, opts, reg.Config.Parallel))
 		case updateProfile != "":
 			tools, err := reg.ToolsForProfile(updateProfile)
 			if err != nil {
 				return err
-			}
-			if !opts.DryRun {
-				installer.SudoKeepAlive()
 			}
 			failed.Store(updateAll(tools, opts, reg.Config.Parallel))
 		default:
@@ -126,7 +121,6 @@ those tools are updated.`,
 				return fmt.Errorf("the tools weren't updated: %w", catalogErr)
 			}
 			if !opts.DryRun {
-				installer.SudoKeepAlive()
 				printProgress("Updating tools...")
 			}
 			failed.Add(updateAllBackends(reg, opts, updateBackend))
@@ -160,6 +154,12 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 	// avoids a future race if a pipx/cargo/npm goroutine later grows
 	// state-reading logic, and lets us hold printMu around the warning.
 	st := loadStateOrWarn()
+
+	if want("npm") { // the only one here that may need root
+		askForSudo(slices.DeleteFunc(slices.Clone(reg.Tools), func(t registry.Tool) bool {
+			return t.Installer != "npm"
+		}), opts, st)
+	}
 
 	var (
 		wg     sync.WaitGroup
@@ -360,6 +360,7 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool) int
 	var st *state.State
 	if !opts.DryRun {
 		st = loadStateOrWarn()
+		askForSudo(tools, opts, st)
 	}
 
 	doOne := func(t registry.Tool) {
