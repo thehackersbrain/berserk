@@ -52,6 +52,30 @@ func TestCustomSteps(t *testing.T) {
 			steps: []string{"sudo npm install -g helper && helper > out"},
 			want:  map[string]string{"out": "helper 1.0.0 from npm\n"},
 		},
+		"variables": {
+			steps: []string{`dir=src; mkdir "$dir"; echo "in ${dir}" > "$dir/out"`},
+			want:  map[string]string{"src/out": "in src\n"},
+		},
+		"command output in a variable": {
+			steps: []string{`v=$(echo 1.2); echo "v$v" > out`},
+			want:  map[string]string{"out": "v1.2\n"},
+		},
+		"awk fields": {
+			steps: []string{`echo one two | awk '{print $2}' > out`},
+			want:  map[string]string{"out": "two\n"},
+		},
+		"$? and $$": {
+			steps: []string{`false || echo "$?" > out; test -n "$$"`},
+			want:  map[string]string{"out": "1\n"},
+		},
+		"single quotes keep a dollar": {
+			steps: []string{`echo 'costs $HOME' > out`},
+			want:  map[string]string{"out": "costs $HOME\n"},
+		},
+		"heredocs with and without variables": {
+			steps: []string{"n=5\ncat > a <<END\nn is $n\nEND\ncat > b <<'END'\nn is $n\nEND\n"},
+			want:  map[string]string{"a": "n is 5\n", "b": "n is $n\n"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) { tc.check(t) })
 	}

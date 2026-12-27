@@ -107,10 +107,9 @@ func Load(path string) (*Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	expanded := os.ExpandEnv(string(data))
 
 	var reg Registry
-	if err := yaml.Unmarshal([]byte(expanded), &reg); err != nil {
+	if err := yaml.Unmarshal(data, &reg); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 
@@ -177,7 +176,8 @@ func LoadDir(dir string) (*Registry, error) {
 
 	// Load config.yaml (flat schema, optional). Catalog files never carry
 	// runtime config so this is the one file we read separately, before
-	// folding everything else in.
+	// folding everything else in. It may use environment variables, such as
+	// `github_token: $GITHUB_TOKEN`.
 	configPath := filepath.Join(dir, "config.yaml")
 	if data, err := os.ReadFile(configPath); err == nil {
 		expanded := os.ExpandEnv(string(data))
@@ -199,10 +199,11 @@ func LoadDir(dir string) (*Registry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", p, err)
 		}
-		expanded := os.ExpandEnv(string(data))
 
+		// Not expanded like config.yaml: `$dir` or awk's `$2` in a custom
+		// step is for the shell that runs it.
 		var part Registry
-		if err := yaml.Unmarshal([]byte(expanded), &part); err != nil {
+		if err := yaml.Unmarshal(data, &part); err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", p, err)
 		}
 
