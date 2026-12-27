@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done, 0.7.0rc1 ready to package from `4e26404` after 0.6.0; phase 3 done, 0.8.0rc1 ready to package after 0.7.0; phase 4 done on `testing` in `berserk-repo`**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **all phases done**. 0.6.0 and 0.7.0 were never published on their own: 0.8.0 has all of it, and goes straight to core instead of through `berserkarch-testing`, because the maintainer tested the changes in depth on a VM while making them. The catalog's `testing` branch is merged once 0.8.0 is in core. Written 2026-12-27 against v0.5.0 (`743527d`).
 
 ## Goal
 
