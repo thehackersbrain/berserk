@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phase 0 done, phase 1 in progress**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -103,6 +103,7 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 | binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
 | gem and git: `remove` says "removed" for a tool that isn't installed, and `update` says "updated" for a missing gem | **not in the plan** |
 | when the state file can't be read, the full update installs every go tool in the catalog, and tries the same for gem and git tools | **not in the plan** |
+| `install` and `update` run `sudo -v` first, even when nothing needs root. Without a terminal that's a failed login, and three in 15 minutes lock the user out of sudo for 10 | **not in the plan** |
 | pipx: `install` says "installed" and records the tool when pipx already had a package by that name and did nothing | **not in the plan** |
 
 Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
@@ -244,3 +245,5 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - Usage text: a command that rejects its flags or arguments itself returns `usageErrorf(...)` (`cmd/usage.go`); any other error prints without it. A name that isn't in the catalog counts as any other error.
 - `min_berserk`: a release candidate counts as its release, so 0.8.0rc1 can use a catalog that asks for 0.8.0, and testers can try both together. Asking for `0.8.0rc2` works too. A value that isn't a version fails every command, like any other mistake in the catalog; `check-catalog` finds it when berserk 0.6.0 or newer is installed. 0.5.0 ignores `catalog.yaml`, checked with the packaged one.
 - `berserk update` with a catalog it can't use does the system and the AUR, then ends with an error, because the tools weren't updated. That includes a system where `berserk sync` never ran.
+- Phase 1's "Done when" list passed on the VM on 2026-12-27, with 0.6.0rc1 built from `testing`: gemini-cli and codex, installed by the packaged 0.5.0, moved to `~/.local` and start; `remove` took gemini-cli away from `~/.local` and from `/usr`; a custom tool with variables across steps works; a dead URL is an error and isn't recorded; `berserk update` ran pacman (5 packages) with a catalog that asks for 0.8.0. Not run for real: the missing and broken catalogs, which the tests cover, and AUR updates, because there were none.
+- When testing on a VM, run berserk in a terminal or with `script`: see the sudo lockout under "Known failures". `faillock --user <name>` shows it.
