@@ -96,6 +96,14 @@ func TestCustomSteps(t *testing.T) {
 			steps: []string{"echo one > out", "if test -e out; then exit 0; fi; false"},
 			want:  map[string]string{"out": "one\n"},
 		},
+		"failures a step handles itself": {
+			steps: []string{"false || true\nif ! false; then echo a > out; fi\ngrep -q x /dev/null || echo b >> out\n! false"},
+			want:  map[string]string{"out": "a\nb\n"},
+		},
+		"a step can turn it off": {
+			steps: []string{"set +e\nfalse\necho x > out"},
+			want:  map[string]string{"out": "x\n"},
+		},
 		"a comment as a step": {
 			steps: []string{"# get ready", "echo x > out # done"},
 			want:  map[string]string{"out": "x\n"},
@@ -142,15 +150,23 @@ func TestCustomStepsFromAScript(t *testing.T) {
 
 func TestCustomStepFailureStopsTheInstall(t *testing.T) {
 	for name, step := range map[string]string{
-		"last command fails": "echo x; false",
-		"exit code":          "exit 3",
-		"unknown command":    "nosuchcommand --now",
-		"syntax error":       "if true; then",
-		"failed download":    "curl -fsSL " + github.url + "/gone.sh -o install.sh",
-		"no network":         "curl -fsSL https://example.org/install.sh -o install.sh",
-		"&& chain":           "false && echo never",
-		"early exit 0":       "exit 0",
-		"unclosed quote":     "echo 'oops",
+		"last command fails":       "echo x; false",
+		"exit code":                "exit 3",
+		"unknown command":          "nosuchcommand --now",
+		"syntax error":             "if true; then",
+		"failed download":          "curl -fsSL " + github.url + "/gone.sh -o install.sh",
+		"no network":               "curl -fsSL https://example.org/install.sh -o install.sh",
+		"&& chain":                 "false && echo never",
+		"early exit 0":             "exit 0",
+		"unclosed quote":           "echo 'oops",
+		"dead URL into bash":       "curl -fsSL " + github.url + "/gone.sh | bash",
+		"dead URL into sudo bash":  "curl -fsSL " + github.url + "/gone.sh | sudo bash",
+		"no network into bash":     "curl -fsSL https://example.org/install.sh | bash",
+		"broken script into bash":  "echo 'echo hi; exit 4' | bash",
+		"first line of several":    "false\necho more",
+		"middle of a pipe":         "echo x | false | cat",
+		"download into a variable": "s=$(curl -fsSL " + github.url + "/gone.sh)\necho \"$s\"",
+		"cd to a missing folder":   "cd nosuchdir; echo more",
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newFakeOS(t)

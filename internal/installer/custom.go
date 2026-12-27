@@ -47,6 +47,9 @@ func CustomInstall(tool registry.Tool) error {
 // step to progress before running it, and stops at the first that fails.
 func stepScript(steps []string, progress string) string {
 	var b strings.Builder
+	// Stop at the first failing line, and don't let `curl ... | bash` hide a
+	// failed download behind a bash that had nothing to run.
+	b.WriteString("set -eo pipefail\n")
 	for i, step := range steps {
 		header := fmt.Sprintf("\n[custom step %d/%d] %s\n", i+1, len(steps), step)
 		if sudoLikely(step) {
@@ -56,6 +59,8 @@ func stepScript(steps []string, progress string) string {
 		fmt.Fprintf(&b, "echo %d >%s\n", i+1, shellQuote(progress))
 		// eval keeps a syntax error or an open quote inside its own step.
 		fmt.Fprintf(&b, "eval %s\n", shellQuote(step))
+		// Needed as well: a step can end with a failure that -e lets pass,
+		// such as `false && true`.
 		b.WriteString("case $? in 0) ;; *) exit ;; esac\n")
 	}
 	return b.String()
