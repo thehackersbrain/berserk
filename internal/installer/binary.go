@@ -16,6 +16,9 @@ import (
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
+// GitHubAPI is where releases are looked up. A variable so tests can replace it.
+var GitHubAPI = "https://api.github.com"
+
 // httpClient bounds every GitHub fetch/download. A long-running install
 // holding open a stalled HTTPS connection is a real problem under
 // `parallel: true`, where one bad release server stalls the whole batch.
@@ -36,7 +39,7 @@ func Binary(tool registry.Tool, installDir, githubToken string) error {
 		return fmt.Errorf("binary installer: no repo defined for %s", tool.Name)
 	}
 
-	url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", tool.Repo)
+	url := fmt.Sprintf("%s/repos/%s/releases/latest", GitHubAPI, tool.Repo)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return err

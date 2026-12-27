@@ -9,15 +9,17 @@ import (
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
-const (
-	// GitInstallDir is the root under which repos are cloned.
-	// berserk doctor creates this and chowns it to the current user.
-	GitInstallDir = "/opt/berserk"
+// GitInstallDir is the root under which repos are cloned. berserk doctor
+// creates this and chowns it to the current user. A variable so tests can
+// replace it; it has to stay a plain string for that.
+var GitInstallDir = "/opt/berserk"
+
+var (
 	// GitVenvDir holds per-tool Python virtualenvs for entry_scripts tools.
-	GitVenvDir = "/opt/berserk/venvs"
+	GitVenvDir = filepath.Join(GitInstallDir, "venvs")
 	// GitBinDir holds bash shims that invoke scripts inside their venvs.
 	// berserk doctor creates this and adds it to PATH.
-	GitBinDir = "/opt/berserk/bin"
+	GitBinDir = filepath.Join(GitInstallDir, "bin")
 )
 
 func gitCloneURL(tool registry.Tool) string {

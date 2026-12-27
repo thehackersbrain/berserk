@@ -4,7 +4,8 @@
 # them). Exit codes and quirks were copied from the real tools in December 2026:
 # npm 12.2, pipx 1.22, cargo 1.101, gem 3.x and pacman 7.
 #
-# Everything lives under $FAKE, a temp dir of the running test:
+# Everything lives under $FAKE, a temp dir of the running test, except
+# $FAKE_OPT, which stands in for /opt/berserk:
 #   log            one line per command berserk ran
 #   fail           glob patterns; a matching command fails
 #   unexpected     commands no fake knows. Any line here fails the test
@@ -48,7 +49,7 @@ die() { # die <exit code> <message>
 }
 
 inside() { # refuse paths outside the test's temp dir
-  [[ $1 == "$FAKE"/* && $1 != *..* ]] || unexpected "path outside the test dir"
+  [[ ($1 == "$FAKE"/* || $1/ == "$FAKE_OPT"/*) && $1 != *..* ]] || unexpected "path outside the test dir"
 }
 
 # lookup <source> <default package>: sets pkg, bins and version.
@@ -116,6 +117,14 @@ sudo)
     for a in "${@:2}"; do
       [[ $a == /* || $a == *..* ]] && inside "$a"
     done
+  fi
+  dir=$(dirname "${*: -1}")
+  if [[ $1 == install && -d $dir && ! -w $dir ]]; then
+    # Root can write to a read-only folder.
+    chmod u+w "$dir" && "$@"
+    code=$?
+    chmod u-w "$dir"
+    exit $code
   fi
   FAKE_AS_ROOT=1 exec "$@"
   ;;

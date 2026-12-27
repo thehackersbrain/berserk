@@ -17,12 +17,22 @@ import (
 
 var bkBin, bkKaliBin string
 
+// optDir stands in for /opt/berserk. It's linked into the binary, so all tests
+// share it: newFakeOS empties it, and end-to-end tests can't run in parallel.
+var optDir string
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "berserk-cli-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	optDir = filepath.Join(dir, "opt")
+	stopGitHub := github.start()
 	bkBin = filepath.Join(dir, "berserk")
 	// berserk only runs on Arch-based systems, but CI isn't one: link the test
 	// binary against an Arch os-release, and a second one against Kali's.
@@ -30,6 +40,7 @@ func TestMain(m *testing.M) {
 	buildFor(dir, bkBin, "ID=arch\n")
 	buildFor(dir, bkKaliBin, "PRETTY_NAME=\"Kali GNU/Linux Rolling\"\nID=kali\nID_LIKE=debian\n")
 	code := m.Run()
+	stopGitHub()
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -40,9 +51,13 @@ func buildFor(dir, bin, osRelease string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	const pkg = "github.com/thehackersbrain/berserk/internal/distro"
-	ldflags := fmt.Sprintf("-X %s.osReleasePath=%s -X %s.archReleasePath=%s",
-		pkg, osReleasePath, pkg, filepath.Join(dir, "no-arch-release"))
+	const pkg = "github.com/thehackersbrain/berserk/internal"
+	ldflags := strings.Join([]string{
+		"-X " + pkg + "/distro.osReleasePath=" + osReleasePath,
+		"-X " + pkg + "/distro.archReleasePath=" + filepath.Join(dir, "no-arch-release"),
+		"-X " + pkg + "/installer.GitHubAPI=" + github.url,
+		"-X " + pkg + "/installer.GitInstallDir=" + optDir,
+	}, " ")
 	build := exec.Command("go", "build", "-ldflags", ldflags, "-o", bin, "..")
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {

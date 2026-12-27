@@ -67,6 +67,13 @@ func newFakeOS(t *testing.T) *fakeOS {
 		}
 		s.link(real, "tools/"+name)
 	}
+	github.reset()
+	if err := os.RemoveAll(optDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(optDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		if u := s.read("unexpected"); u != "" && !s.allowUnexpected {
 			t.Errorf("berserk ran commands the fakes don't know:\n%s", u)
@@ -96,6 +103,7 @@ func (s *fakeOS) env() []string {
 	const noNetwork = "http://127.0.0.1:1"
 	return []string{
 		"FAKE=" + s.root,
+		"FAKE_OPT=" + optDir,
 		"HOME=" + s.home,
 		"XDG_STATE_HOME=" + filepath.Join(s.home, "state"),
 		"TMPDIR=" + s.path("tmp"),
@@ -168,6 +176,18 @@ func (s *fakeOS) clear(file string) {
 	if err := os.RemoveAll(s.path(file)); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// readOnly makes a folder root's: only the fake sudo can write to it.
+func (s *fakeOS) readOnly(rel string) {
+	s.t.Helper()
+	if os.Geteuid() == 0 {
+		s.t.Skip("root can write anywhere")
+	}
+	if err := os.Chmod(s.path(rel), 0o555); err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { os.Chmod(s.path(rel), 0o755) }) //nolint:errcheck
 }
 
 // probes only look at the system. berserk runs them before most installs.
