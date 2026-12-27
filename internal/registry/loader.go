@@ -83,6 +83,7 @@ type Profile struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
 	Includes    []string `yaml:"includes"`
+	Packages    []string `yaml:"packages"` // pacman packages without a tool entry
 }
 
 // Category is one declaration in categories.yaml. Categories are tags applied
@@ -90,8 +91,9 @@ type Profile struct {
 // a controlled vocabulary; `category:` values on tools must reference one of
 // these declarations.
 type Category struct {
-	Name        string `yaml:"name"`
-	Description string `yaml:"description"`
+	Name        string   `yaml:"name"`
+	Description string   `yaml:"description"`
+	Packages    []string `yaml:"packages"` // as in Profile
 }
 
 type Config struct {
@@ -138,6 +140,9 @@ func Load(path string) (*Registry, error) {
 		reg.Config.InstallDir = "/usr/local/bin"
 	}
 
+	if err := reg.addPackages(); err != nil {
+		return nil, err
+	}
 	if err := reg.Validate(); err != nil {
 		return nil, err
 	}
@@ -252,6 +257,9 @@ func LoadDir(dir string) (*Registry, error) {
 		}
 	}
 
+	if err := merged.addPackages(); err != nil {
+		return nil, err
+	}
 	if err := merged.Validate(); err != nil {
 		return nil, err
 	}

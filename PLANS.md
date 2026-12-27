@@ -163,7 +163,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
   - A named tool that comes from a release and has no `source:` is an error before anything is installed. With `--profile`, `--category` or `--all`, those use the release and are listed.
   - cargo needs `--git` support for this (a `repo` on a cargo tool).
   - `berserk search info` shows whether a tool can be compiled.
-- [ ] **24. Profiles and categories can list pacman packages** [ran]. Today only tools with a catalog entry can be members, so nmap needs a whole `system` entry just to be in `recon`. A `packages:` list is ignored without a word.
+- [x] **24. Profiles and categories can list pacman packages** [ran]. Today only tools with a catalog entry can be members, so nmap needs a whole `system` entry just to be in `recon`. A `packages:` list is ignored without a word.
   - When the catalog loads, each listed package becomes a `system` tool with those profiles and categories, so install, search, list, update and remove treat it like any other. The same package in several lists is one tool. One that also has a tool entry is a catalog error.
   - Descriptions come from pacman, so there's nothing to write or keep current.
   - pacman's repos only, not the AUR, which has to ask about each package.
@@ -263,3 +263,6 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - A cargo tool with a `repo` always installs from its commits, also outside a `source` block. No entry has that today. A `source` block needs an installer that builds (go, cargo, git, pipx or custom) and a repo berserk can ask. `bins`, `root` and `remove_steps` come from the entry unless the block has its own.
 - Installing again without `--source` goes back to the release, also through `--profile` and `--all`. If an entry loses its `source` block, the next update moves the tool to the release.
 - Checked for real: ffuf 2.3.0 from its release, to `master` at 8d65e03 with `--source`, and back, with one copy each time.
+- Package lists (item 24): each listed package becomes a `system` tool when the catalog loads. A package whose name is also a tool, an alias or an `arch_package` is a catalog error, which names the lists and the entry. Any `system` tool without a `description` now gets pacman's in `list`, `search` and `search info`, so phase 4 can leave them out of entries as well.
+- All pacman packages of a batch go in one `pacman -S`, before the other tools. Names pacman does not know are reported and left out, because pacman would install nothing at all. If pacman itself fails, berserk does not try again one by one: that would ask the same question many times. Tools with `depends`, and tools that move to pacman from another installer, still go on their own.
+- `check-catalog` follows the same rules as berserk for release files, now with `*`, and checks the packages in `packages:` lists. It does not look at `source` blocks beyond loading them.

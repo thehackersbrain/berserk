@@ -6,6 +6,8 @@ import (
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/installer"
+	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
 var infoCmd = &cobra.Command{
@@ -22,6 +24,10 @@ var infoCmd = &cobra.Command{
 		if !ok {
 			return fmt.Errorf("unknown tool: %s", args[0])
 		}
+
+		described := []registry.Tool{*t}
+		installer.Describe(described)
+		t = &described[0]
 
 		pterm.DefaultHeader.WithFullWidth().WithBackgroundStyle(pterm.NewStyle(pterm.BgDefault)).
 			WithTextStyle(pterm.NewStyle(pterm.Bold, pterm.FgCyan)).Println(t.Name)

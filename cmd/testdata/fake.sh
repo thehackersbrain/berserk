@@ -15,6 +15,7 @@
 #   tags           "<git url> <tag>", what `git ls-remote --tags` lists
 #   npm-scripts    npm packages with an install script
 #   repo-packages  what pacman's repos have
+#   descriptions   "<package> <text>", for `pacman -Si`
 #   needed-by      pacman packages that others depend on
 #   slow           when it exists, installs and updates take a moment, and note
 #                  in `running` when they start (+pipx) and end (-pipx)
@@ -580,8 +581,24 @@ pacman)
     echo "${names[0]}"
     ;;
   -Spdd)
-    in_repos "${names[0]##*/}" || die 1 "error: target not found: ${names[0]}"
-    echo "${names[0]##*/}"
+    for p in "${names[@]}"; do
+      in_repos "${p##*/}" || die 1 "error: target not found: $p"
+    done
+    printf '%s\n' "${names[@]##*/}"
+    ;;
+  -Si)
+    code=0
+    for p in "${names[@]}"; do
+      if in_repos "$p"; then
+        d=$(sed -n "s/^$p //p" "$FAKE/descriptions" 2>/dev/null)
+        printf 'Repository      : extra\nName            : %s\nVersion         : 1.0-1\nDescription     : %s\n\n' "$p" "$d"
+        printf 'Repository      : later\nName            : %s\nVersion         : 9.0-1\nDescription     : in a later repo\n\n' "$p"
+      else
+        echo "error: package '$p' was not found" >&2
+        code=1
+      fi
+    done
+    exit $code
     ;;
   -S | -Syu)
     as_root

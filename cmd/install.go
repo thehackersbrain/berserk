@@ -31,6 +31,7 @@ type installItem struct {
 	tool     registry.Tool
 	fallback bool
 	aur      *aur.Package // set when it comes from the AUR
+	done     bool         // pacman has it already, see installPackages
 }
 
 var installCmd = &cobra.Command{
@@ -315,6 +316,12 @@ func runInstalls(items []installItem, opts installer.Options, parallel bool, st 
 		return it.aur != nil
 	})
 
+	if !opts.DryRun {
+		var n int
+		items, n = installPackages(items, opts, st)
+		failed.Add(int32(n))
+	}
+
 	tools := make([]registry.Tool, len(items))
 	for i, it := range items {
 		tools[i] = it.tool
@@ -328,6 +335,48 @@ func runInstalls(items []installItem, opts installer.Options, parallel bool, st 
 		return fmt.Errorf("%d tool(s) failed to install", n)
 	}
 	return nil
+}
+
+// installPackages installs the pacman packages of a batch together, before
+// anything that may be built against them. It returns the items that still need
+// installOne, and how many failed.
+func installPackages(items []installItem, opts installer.Options, st *state.State) (rest []installItem, failed int) {
+	var pkgs []registry.Tool
+	together := func(it installItem) bool {
+		return it.tool.Installer == "system" && len(it.tool.Depends["arch"]) == 0 &&
+			(it.fallback || !installer.Moving(recordedFor(it.tool, st), it.tool))
+	}
+	var names []string
+	for _, it := range items {
+		if together(it) {
+			pkgs = append(pkgs, it.tool)
+			names = append(names, it.tool.Name)
+		}
+	}
+	if len(pkgs) < 2 {
+		return items, 0
+	}
+	printInfo("Installing with pacman: %s", strings.Join(names, ", "))
+	unknown, err := installer.SystemAll(pkgs, opts.AssumeYes)
+	for _, name := range unknown {
+		printErr("%s: pacman's repos don't have it", name)
+	}
+	if err != nil {
+		printErr("%s: %v", strings.Join(names, ", "), err)
+		failed = len(names)
+	} else {
+		failed = len(unknown)
+	}
+	for _, it := range items {
+		if together(it) {
+			if err != nil || slices.Contains(unknown, it.tool.Name) {
+				continue
+			}
+			it.done = true
+		}
+		rest = append(rest, it)
+	}
+	return rest, failed
 }
 
 func installOne(it installItem, opts installer.Options, st *state.State, snap conflict.Snapshot) error {
@@ -353,7 +402,7 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 	// On dry-run, installer.Install prints its own "[dry-run] would install"
 	// line — emitting "Installing..." and "X installed" around it would
 	// falsely imply the tool actually got installed.
-	if !opts.DryRun {
+	if !opts.DryRun && !it.done {
 		printMu.Lock()
 		if it.aur != nil {
 			printInfo("Installing %s (AUR)...", t.Name)
@@ -375,8 +424,12 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 			return err
 		}
 	} else {
+		how := installer.Install
+		if it.done {
+			how = installer.Inspect
+		}
 		var err error
-		if entry, err = installer.Install(t, opts); err != nil {
+		if entry, err = how(t, opts); err != nil {
 			return err
 		}
 	}

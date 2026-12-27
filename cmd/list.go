@@ -6,6 +6,7 @@ import (
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/installer"
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
@@ -146,6 +147,7 @@ var listCmd = &cobra.Command{
 		st := loadStateOrWarn()
 		present := installedSet(reg.Tools, st, false)
 
+		installer.Describe(reg.Tools)
 		if len(reg.Tools) == 0 {
 			pterm.Info.Println("No tools found.")
 			return nil
