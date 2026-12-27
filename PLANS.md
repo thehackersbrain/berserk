@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 in progress**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done on `testing`, 0.7.0rc1 ready to package after 0.6.0**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -253,3 +253,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - cargo (item 16): **the PKGBUILD's `cargo-update` dependency is still to do on the main machine.** Until then the full update works without it: berserk updates its own cargo tools with `cargo install <crate>`, which rebuilds only when there's a newer version.
 - git (item 17): **`/opt/berserk/bin` in `berserk-user-config`'s zshrc is still to do on the main machine.** `berserk install` finishes a clone that an older berserk left half done, and refuses to touch a folder there that isn't a clone of the tool's repo.
 - Batches (item 19): the limit of 4 covers the full update as well, where all backends used to start at once. The full update asks for the password before `pacman -Syu`, so the same loop keeps it for the tools. `parallel: false` still only applies to installs and named updates; the full update's backends run side by side either way.
+- Phase 2's "Done when" list passed on the VM on 2026-12-27 with 0.7.0rc1: all nine backends installed, updated and removed a real tool; a clone set back one commit, a pipx tool with an older recorded commit, and a binary and a custom tool with an older recorded version were all brought up to date by one `berserk update`; and after a 335-second step sudo still worked without asking, while a control without berserk had forgotten the password. Older versions were simulated in the state file, not waited for. AUR updates and a real berserk upgrade in the middle of an update ran only on the fake system.
