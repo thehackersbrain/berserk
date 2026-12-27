@@ -225,7 +225,7 @@ func cargoInstalled(crate string) (version string, bins []string, err error) {
 		}
 	}
 	if version == "" {
-		return "", nil, fmt.Errorf("cargo doesn't list %s", crate)
+		return "", nil, fmt.Errorf("cargo doesn't list %s: %w", crate, ErrNotInstalled)
 	}
 	return version, bins, nil
 }

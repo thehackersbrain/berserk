@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -21,33 +22,20 @@ var removeCmd = &cobra.Command{
 			return err
 		}
 
-		// Load state once. Dry-run skips it for parity with install — nothing
-		// is going to be persisted, so reading the file is just I/O for a
-		// value we won't use.
-		var st *state.State
-		if !removeDryRun {
-			s, err := state.Load()
-			if err != nil {
-				printWarn("loading install state: %v (state will not be updated)", err)
-			} else {
-				st = s
-			}
+		st, err := state.Load()
+		if err != nil {
+			printWarn("loading install state: %v (state will not be updated)", err)
 		}
 
 		var failed int
 		for _, name := range args {
-			t, ok := reg.FindTool(name)
-			isFallback := false
+			t, recorded, ok := toRemove(name, reg, st)
 			if !ok {
-				printInfo("%s not found in Berserk Registry", name)
-				printInfo("Falling back to pacman backend")
-				synthetic := registry.Tool{Name: name, Installer: "system"}
-				t = &synthetic
-				isFallback = true
+				printInfo("%s isn't in the berserk catalog; removing it with pacman", name)
 			}
 
 			if removeDryRun {
-				if isFallback {
+				if !ok {
 					fmt.Printf("[dry-run] would remove %s via system fallback\n", t.Name)
 				} else {
 					fmt.Printf("[dry-run] would remove %s (installer: %s)\n", t.Name, t.Installer)
@@ -56,20 +44,23 @@ var removeCmd = &cobra.Command{
 			}
 
 			printProgress("Removing %s...", t.Name)
-			if err := installer.Remove(*t, opts); err != nil {
+			err := installer.Remove(t, recorded, opts)
+			gone := errors.Is(err, installer.ErrNotInstalled) && recorded.Installer != ""
+			if err != nil && !gone {
 				printWarn("failed to remove %s: %v", t.Name, err)
 				failed++
 				continue
 			}
 
-			// State only tracks registry-managed installs, so fallback removes
-			// have nothing to update there.
-			if !isFallback && st != nil {
+			if recorded.Installer != "" {
 				if err := st.Remove(t.Name); err != nil {
 					printWarn("removed %s, but updating state failed: %v", t.Name, err)
 				}
 			}
-
+			if gone {
+				printOK("%s was already gone; berserk no longer lists it", t.Name)
+				continue
+			}
 			printOK("%s removed", t.Name)
 		}
 
@@ -78,6 +69,30 @@ var removeCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// toRemove finds a tool by its catalog name or alias, or, when it's no longer in
+// the catalog, by the name berserk recorded. Anything else is for pacman, and
+// ok is false.
+func toRemove(name string, reg *registry.Registry, st *state.State) (t registry.Tool, recorded state.Entry, ok bool) {
+	entry := func(name string) state.Entry {
+		if st == nil {
+			return state.Entry{}
+		}
+		e, _ := st.Entry(name)
+		return e
+	}
+	if t, ok := reg.FindTool(name); ok {
+		recorded := entry(t.Name)
+		if recorded.Installer != "" && recorded.Installer != t.Installer {
+			return registry.Tool{Name: t.Name, Installer: recorded.Installer}, recorded, true
+		}
+		return *t, recorded, true
+	}
+	if e := entry(name); e.Installer != "" {
+		return registry.Tool{Name: name, Installer: e.Installer}, e, true
+	}
+	return registry.Tool{Name: name, Installer: "system"}, state.Entry{}, false
 }
 
 func init() {

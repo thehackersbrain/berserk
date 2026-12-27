@@ -1,7 +1,6 @@
 package installer
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -86,13 +85,12 @@ func Npm(tool registry.Tool, installedBefore bool) error {
 	return nil
 }
 
-// NpmRemove removes a tool from ~/.local, and from /usr if it's still there.
-func NpmRemove(tool registry.Tool) error {
+// npmRemove removes a package from ~/.local, and from /usr if it's still there.
+func npmRemove(name string) error {
 	prefix, err := npmPrefix()
 	if err != nil {
 		return err
 	}
-	name := npmName(tool)
 	// `npm uninstall` exits 0 for packages it doesn't have, so look first.
 	found := npmHas(prefix, name)
 	if found {
@@ -112,7 +110,7 @@ func NpmRemove(tool registry.Tool) error {
 		}
 	}
 	if !found {
-		return errors.New("it isn't installed with npm")
+		return ErrNotInstalled
 	}
 	return nil
 }

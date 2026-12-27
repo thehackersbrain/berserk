@@ -1,7 +1,9 @@
 package installer
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,15 +78,15 @@ func GitPull(tool registry.Tool) error {
 	return nil
 }
 
-func GitRemove(tool registry.Tool) error {
-	dest := gitDest(tool.Name)
-	if err := os.RemoveAll(dest); err != nil {
-		return fmt.Errorf("removing %s: %w", dest, err)
+// gitRemove deletes a tool's clone, its venv and the commands made for it.
+func gitRemove(name string, shims []string) error {
+	dest := gitDest(name)
+	if _, err := os.Lstat(dest); errors.Is(err, fs.ErrNotExist) {
+		return ErrNotInstalled
 	}
-	if len(tool.EntryScripts) > 0 {
-		_ = os.RemoveAll(gitVenvPath(tool.Name))
-		for _, script := range tool.EntryScripts {
-			_ = os.Remove(gitShimPath(shimName(script)))
+	for _, p := range append([]string{gitVenvPath(name), dest}, shims...) {
+		if err := os.RemoveAll(p); err != nil {
+			return fmt.Errorf("removing %s: %w", p, err)
 		}
 	}
 	return nil

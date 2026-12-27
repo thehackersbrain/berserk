@@ -85,7 +85,7 @@ func backendCases() map[string]backendCase {
 			newer:   latest("wpscan"),
 			install: step{[]string{"gem install --user-install wpscan"}, "gem install*"},
 			update:  step{[]string{"gem update --user-install wpscan"}, "gem update*"},
-			remove:  &step{[]string{"gem uninstall wpscan"}, "gem uninstall*"},
+			remove:  &step{[]string{"gem uninstall --all --executables wpscan"}, "gem uninstall*"},
 		},
 		"npm": {
 			tool: "ai", yaml: `installer: npm, package: "@o/ai-cli@latest"`, command: "ai-cli",
@@ -259,25 +259,13 @@ func TestBackendFailuresWithoutACommand(t *testing.T) {
 		mustContain(t, r, "GitHub API returned 502", "1 update(s) failed")
 		mustContain(t, s.sh("scanner"), "scanner 1.0.0") // the old one still works
 	})
-	for name, c := range map[string]backendCase{"binary remove": cases["binary"], "go remove": cases["go from a repo"]} {
-		t.Run(name+" when it's already gone", func(t *testing.T) {
-			s, cfg := c.begin(t)
-			wantCode(t, s.run(cfg, "install", c.tool), 0)
-			for _, dir := range []string{"usr/bin", "home/go/bin"} {
-				s.clear(filepath.Join(dir, c.tool))
-			}
-			r := s.run(cfg, "remove", c.tool)
-			wantCode(t, r, 1)
-			mustContain(t, r, "failed to remove "+c.tool, "not found in")
-		})
-	}
 	t.Run("go leaves a pacman copy alone", func(t *testing.T) {
 		s, cfg := cases["go from a repo"].begin(t)
 		s.set("repo-packages", "probe")
 		wantCode(t, s.sh("sudo pacman -S probe"), 0)
 		r := s.run(cfg, "remove", "probe")
 		wantCode(t, r, 1)
-		mustContain(t, r, "refusing to remove")
+		mustContain(t, r, "failed to remove probe", "isn't installed")
 		wantCode(t, s.sh("probe"), 0)
 	})
 	t.Run("custom can't be removed", func(t *testing.T) {

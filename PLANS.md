@@ -91,8 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| pipx, go and cargo: `remove` fails when the package or command has another name (certipy, ligolo-ng), and the tool stays recorded | 10 |
-| a tool that left the catalog is handed to `pacman -Rns`, which doesn't have it | 10 |
 | custom: can't be removed | 11 |
 | `update <tool>` installs a tool you don't have, without recording it (seen with pipx) | 12 |
 | `update a b` runs `pacman -Syu` twice when both are pacman tools | 12 |
@@ -101,7 +99,7 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 | git: after a failed venv setup, every retry says "already cloned" | 17 |
 | a tool named twice, or by name and alias, is installed twice | 18 |
 | binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
-| gem and git: `remove` says "removed" for a tool that isn't installed, and `update` says "updated" for a missing gem | 10, 12 |
+| gem: `update` says "updated" for a gem that isn't installed | 12 |
 | when the state file can't be read, the full update installs every go tool in the catalog, and tries the same for gem and git tools | 12 |
 
 Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
@@ -130,7 +128,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 
 - [x] **9. The state records enough.** Today it holds only the installer, so once a catalog entry changes, nothing knows how to update or remove what was installed. Record the installer, package name, commands with their paths, and version or commit. Entries from older versions get filled in at the next update, which reinstalls those tools once. The items below build on this.
   - pipx: when it already has a package by that name, `pipx install` does nothing and exits 0, yet berserk records the tool as its own [ran]. Say that it was installed by hand, and replace it with the catalog's version (`--force`) or don't record it.
-- [ ] **10. Remove uses the right name.** `internal/installer/install.go:104` removes by catalog name. Use what the state recorded, then `package`/`bins` from the catalog. A tool that has left the catalog can then still be removed.
+- [x] **10. Remove uses the right name.** `internal/installer/install.go:104` removes by catalog name. Use what the state recorded, then `package`/`bins` from the catalog. A tool that has left the catalog can then still be removed.
   - pipx: eight tools have another package name (certipy, capa, sherlock, pwncat, donut, wifite, responder, bloodhound-python).
   - go: ligolo-ng installs `proxy`.
   - gem and git: `remove` says "removed" for a tool that isn't installed [ran]. Look first, as npm does since item 5.
@@ -253,3 +251,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - State entries (item 9) have `installer`, `package`, `bins` (full paths), `version`, `commit` and `updated`. An entry without `updated` comes from 0.6 or older; the full update installs those again once, before the other backends start. `installer.Inspect` finds the details after an install, and `Install` and `Update` return them. A binary's version is its release tag, which can't be looked up afterwards. `system` tools record only the package, and `custom` ones only the `bins` from the catalog, so a custom tool's version is still missing for item 13.
 - pipx: a hand-installed package is replaced with the catalog's version, and berserk says so. The way to notice is that no venv from the tool's source is new after `pipx install`. The commit is in the venv's `direct_url.json`; dependencies can have one too.
 - pipx and npm both put commands in `~/.local/bin`. npm refuses to overwrite a file it doesn't own, so two tools with the same command name fail there with EEXIST.
+- Remove (item 10): a tool berserk recorded that is already gone from disk is dropped from the state with "was already gone", exit 0. One it never recorded and can't find is an error. After an update there are two versions of a gem, and a plain `gem uninstall` then only asks which, removes nothing and exits 0; berserk uses `--all --executables`. Binaries in a root-owned folder are deleted with sudo; before, that failed.

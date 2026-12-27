@@ -133,7 +133,7 @@ sudo)
   fi
   dir=${*: -1}
   dir=${dir%/*}
-  if [[ $1 == install && -d $dir && ! -w $dir ]]; then
+  if [[ ($1 == install || $1 == rm) && -d $dir && ! -w $dir ]]; then
     # Root can write to a read-only folder.
     chmod u+w "$dir" && "$@"
     code=$?
@@ -363,6 +363,9 @@ go)
 
 gem)
   userdir=$HOME/.local/share/gem/ruby/3.4.0
+  gemspec() { # an update leaves the old version's behind
+    mkdir -p "$userdir/specifications" && touch "$userdir/specifications/$1-$version.gemspec"
+  }
   case "$*" in
   --version) echo 3.6.9 ;;
   env) echo "  - USER INSTALLATION DIRECTORY: $userdir" ;;
@@ -384,22 +387,29 @@ gem)
     lookup "$3" "$3"
     put_bins "$userdir/bin"
     record gem "$3"
+    gemspec "$3"
     ;;
   "update --user-install "*)
     (($# == 3)) || unexpected "one gem at a time"
     if [[ -e $FAKE/db/gem/$3 ]]; then
       upgrade gem "$3" "$userdir/bin"
+      gemspec "$3"
     else
       echo "Gems not currently installed: $3" # and exits 0
     fi
     ;;
   "uninstall "*)
-    (($# == 2)) || unexpected "one gem at a time"
-    if [[ -e $FAKE/db/gem/$2 ]]; then
-      forget gem "$2" "$userdir/bin"
-    else
-      echo "Gem '$2' is not installed" # and exits 0
+    [[ $# == 2 || "$2 $3" == "--all --executables" && $# == 4 ]] || unexpected "unknown option"
+    p=${*: -1}
+    if [[ ! -e $FAKE/db/gem/$p ]]; then
+      echo "Gem '$p' is not installed" && exit # with 0
     fi
+    specs=("$userdir/specifications/$p"-*.gemspec)
+    if (($# == 2 && ${#specs[@]} > 1)); then
+      printf 'Select gem to uninstall:\n> Error: must enter a number\n' && exit # also with 0
+    fi
+    forget gem "$p" "$userdir/bin"
+    rm -f "${specs[@]}"
     ;;
   *) unexpected "unknown command" ;;
   esac
@@ -478,6 +488,10 @@ pacman)
       [[ ${names[0]} != "$FAKE_USR/$owned" ]] || { echo "$pkg" && exit; }
     done < <(cat "$FAKE/pacman-owns" 2>/dev/null)
     die 1 "error: No package owns ${names[0]}"
+    ;;
+  -Qq)
+    [[ -e $FAKE/db/pacman/${names[0]} ]] || die 1 "error: package '${names[0]}' was not found"
+    echo "${names[0]}"
     ;;
   -Spdd)
     in_repos "${names[0]##*/}" || die 1 "error: target not found: ${names[0]}"

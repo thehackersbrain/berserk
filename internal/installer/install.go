@@ -2,9 +2,6 @@ package installer
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 	"github.com/thehackersbrain/berserk/internal/state"
@@ -119,96 +116,4 @@ func update(tool registry.Tool, opts Options) (version string, err error) {
 		// The rest get the latest by installing again.
 		return install(tool, opts)
 	}
-}
-
-func Remove(tool registry.Tool, opts Options) error {
-	switch tool.Installer {
-	case "pipx":
-		return runCmd("pipx", "uninstall", tool.Name)
-
-	case "cargo":
-		return runCmd("cargo", "uninstall", tool.Name)
-
-	case "go":
-		return removeGoBinary(tool.Name)
-
-	case "gem":
-		pkg := tool.Package
-		if pkg == "" {
-			pkg = tool.Name
-		}
-		return runCmd("gem", "uninstall", pkg)
-
-	case "npm":
-		return NpmRemove(tool)
-
-	case "binary":
-		return removeBinary(tool.Name, opts.InstallDir)
-
-	case "system":
-		return SystemRemove(tool, opts.AssumeYes)
-
-	case "git":
-		return GitRemove(tool)
-
-	case "custom":
-		return fmt.Errorf("%s was installed via a custom script; remove it manually", tool.Name)
-	}
-	return fmt.Errorf("cannot remove %s (installer: %s)", tool.Name, tool.Installer)
-}
-
-// removeBinary deletes a binary-installer artifact. Prefer the staged path
-// at <installDir>/<name>; fall back to PATH only when the resolved entry
-// lives under installDir. Without that gate, a system-installed binary of
-// the same name (pacman, brew, etc.) shadowing ours on PATH would get deleted.
-func removeBinary(name, installDir string) error {
-	if installDir == "" {
-		installDir = "/usr/local/bin"
-	}
-	target := filepath.Join(installDir, name)
-	if err := os.Remove(target); err == nil {
-		return nil
-	}
-
-	path, err := exec.LookPath(name)
-	if err != nil {
-		return fmt.Errorf("%s not found in installDir (%s) or PATH", name, installDir)
-	}
-	if filepath.Clean(filepath.Dir(path)) != filepath.Clean(installDir) {
-		return fmt.Errorf("%s on PATH at %s is not under installDir (%s); refusing to remove", name, path, installDir)
-	}
-	return os.Remove(path)
-}
-
-func removeGoBinary(name string) error {
-	// Prefer GOBIN, then GOPATH/bin, then ~/go/bin
-	gobin := os.Getenv("GOBIN")
-	if gobin == "" {
-		gopath := os.Getenv("GOPATH")
-		if gopath == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				home = os.Getenv("HOME")
-			}
-			gopath = filepath.Join(home, "go")
-		}
-		gobin = filepath.Join(gopath, "bin")
-	}
-
-	target := filepath.Join(gobin, name)
-	if err := os.Remove(target); err == nil {
-		return nil
-	}
-
-	// PATH fallback only fires for binaries that resolve back to a
-	// Go-managed directory. Without that gate, a system-installed binary
-	// of the same name (pacman, brew, etc.) would get deleted instead.
-	path, err := exec.LookPath(name)
-	if err != nil {
-		return fmt.Errorf("%s not found in GOBIN (%s) or PATH", name, gobin)
-	}
-	if filepath.Clean(filepath.Dir(path)) != filepath.Clean(gobin) {
-		return fmt.Errorf("%s on PATH at %s is not under GOBIN (%s); refusing to remove", name, path, gobin)
-	}
-	return os.Remove(path)
 }

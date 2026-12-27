@@ -35,11 +35,18 @@ func SystemUpgrade(assumeYes bool) error {
 	return runPacman(assumeYes, []string{"-Syu"})
 }
 
-// SystemRemove uninstalls a `system` tool. -Rns also removes dependencies
-// nothing else needs (-s) and skips saving backup copies of the package's
-// config files (-n).
-func SystemRemove(tool registry.Tool, assumeYes bool) error {
-	return runPacman(assumeYes, []string{"-Rns"}, systemPkg(tool))
+// PacmanHas reports whether a package is installed, whoever installed it.
+func PacmanHas(pkg string) (bool, error) {
+	c := exec.Command("pacman", "-Qq", "--", pkg)
+	c.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := c.CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	if strings.Contains(string(out), "was not found") {
+		return false, nil
+	}
+	return false, fmt.Errorf("asking pacman about %s: %w: %s", pkg, err, strings.TrimSpace(string(out)))
 }
 
 // InRepos reports whether pacman can install name: a package, a group, or
