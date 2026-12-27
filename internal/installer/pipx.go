@@ -70,6 +70,12 @@ func pipxInstall(tool registry.Tool, force bool) error {
 	return runCmd("pipx", args...)
 }
 
-func UpdatePipx() error {
-	return runCmd("pipx", "upgrade-all")
+// UpdatePipx upgrades everything pipx has, except the packages in skip. Those
+// from git belong there: it goes by their version number, and misses commits.
+func UpdatePipx(skip []string) error {
+	args := []string{"upgrade-all"}
+	if len(skip) > 0 {
+		args = append(append(args, "--skip"), skip...)
+	}
+	return runCmd("pipx", args...)
 }

@@ -160,3 +160,83 @@ func TestGitHubRateLimit(t *testing.T) {
 	github.answer("/repos/", http.StatusBadGateway)
 	mustNotContain(t, s.run(cfg, "install", "scanner"), "github_token")
 }
+
+// `pipx upgrade-all` leaves a tool from git on its commit until the version
+// number changes, which many projects never do.
+func TestFullUpdatePipxFromGit(t *testing.T) {
+	const url, reinstall = "git+https://github.com/ly4k/Certipy", "pipx install --force git+https://github.com/ly4k/Certipy"
+	setup := func(t *testing.T) (*fakeOS, string) {
+		t.Helper()
+		s := newFakeOS(t)
+		s.set("provides", url+" certipy-ad certipy")
+		cfg := catalog(t, map[string]*string{"packages/tools.yaml": ptr(`tools:
+  - {name: certipy, installer: pipx, repo: ly4k/Certipy}
+  - {name: other, installer: pipx, repo: o/other}
+  - {name: pypi, installer: pipx, package: from-pypi}
+`)})
+		wantCode(t, s.run(cfg, "install", "certipy", "pypi"), 0)
+		s.clear("log")
+		return s, cfg
+	}
+
+	t.Run("a new commit", func(t *testing.T) {
+		s, cfg := setup(t)
+		// Nothing new, and nothing downloaded for it.
+		wantCode(t, s.run(cfg, "update", "--backend", "pipx"), 0)
+		s.wantChanges("pipx upgrade-all --skip certipy-ad")
+
+		s.clear("log")
+		s.set("latest", url+" 2.0.0", "from-pypi 3.0.0")
+		r := s.run(cfg, "update", "--backend", "pipx", "--dry-run")
+		wantCode(t, r, 0)
+		mustContain(t, r, "would update certipy: "+commit("1.0.0")[:7]+" -> "+commit("2.0.0")[:7])
+		mustNotContain(t, r, "other")
+		s.wantChanges()
+
+		// One after the other: upgrade-all looks at every venv, even at those
+		// it skips.
+		wantCode(t, s.run(cfg, "update", "--backend", "pipx"), 0)
+		s.wantChanges("pipx upgrade-all --skip certipy-ad", reinstall)
+		mustContain(t, s.sh("certipy"), "2.0.0")
+		mustContain(t, s.sh("from-pypi"), "3.0.0")
+		if s.entry("certipy").Commit != commit("2.0.0") || s.entry("pypi").Version != "3.0.0" {
+			t.Errorf("state:\n%s", s.state())
+		}
+
+		s.clear("log")
+		wantCode(t, s.run(cfg, "update", "--backend", "pipx"), 0)
+		s.wantChanges("pipx upgrade-all --skip certipy-ad")
+	})
+	t.Run("a failed reinstall is tried again", func(t *testing.T) {
+		s, cfg := setup(t)
+		s.set("latest", url+" 2.0.0")
+		s.set("fail", reinstall)
+		r := s.run(cfg, "update", "--backend", "pipx")
+		wantCode(t, r, 1)
+		mustContain(t, r, "certipy", "1 update(s) failed")
+		s.clear("fail")
+		wantCode(t, s.run(cfg, "update", "--backend", "pipx"), 0)
+		mustContain(t, s.sh("certipy"), "2.0.0")
+	})
+	t.Run("upgrade-all fails", func(t *testing.T) {
+		s, cfg := setup(t)
+		s.set("latest", url+" 2.0.0")
+		s.set("fail", "pipx upgrade-all*")
+		wantCode(t, s.run(cfg, "update", "--backend", "pipx"), 1)
+		mustContain(t, s.sh("certipy"), "2.0.0")
+	})
+	t.Run("the repo is gone", func(t *testing.T) {
+		s, cfg := setup(t)
+		s.set("fail", "git ls-remote https://github.com/ly4k/Certipy HEAD")
+		r := s.run(cfg, "update", "--backend", "pipx")
+		wantCode(t, r, 1)
+		mustContain(t, r, "certipy", "1 update(s) failed")
+		mustContain(t, s.sh("certipy"), "1.0.0")
+	})
+	t.Run("deleted by hand", func(t *testing.T) {
+		s, cfg := setup(t)
+		wantCode(t, s.sh("pipx uninstall certipy-ad"), 0)
+		wantCode(t, s.run(cfg, "update", "--backend", "pipx"), 0)
+		mustContain(t, s.sh("certipy"), "1.0.0")
+	})
+}

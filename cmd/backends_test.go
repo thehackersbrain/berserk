@@ -405,7 +405,7 @@ func sweepSystem(t *testing.T) (*fakeOS, string) {
 
 func TestUpdateBackends(t *testing.T) {
 	for backend, want := range map[string]string{
-		"pipx":  "pipx upgrade-all",
+		"pipx":  "pipx upgrade-all --skip webtool",
 		"cargo": "cargo install-update -a",
 		"npm":   npmInstall + "@o/ai-cli@latest",
 		"go":    "go install github.com/o/probe@latest",

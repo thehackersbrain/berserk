@@ -40,15 +40,24 @@ func (u Upstream) String() string {
 
 // HasUpstream reports whether Latest can look for a new version of a tool.
 func HasUpstream(tool registry.Tool) bool {
-	return tool.Repo != "" && (tool.Installer == "binary" || tool.Installer == "custom")
+	switch tool.Installer {
+	case "binary", "custom", "pipx":
+		return tool.Repo != ""
+	}
+	return false
 }
 
-// Latest looks up the newest version of a binary or custom tool: the latest
-// release. For custom tools it's the newest version tag if there are no
-// releases, or the last commit of `branch` if the entry sets one.
+// Latest looks up what an update would bring. For a binary or custom tool
+// that's the latest release. A custom tool uses the newest version tag if there
+// are no releases, or the last commit of `branch` if its entry sets one. pipx
+// installs the last commit of a repo's default branch.
 func Latest(tool registry.Tool) (Upstream, error) {
+	if tool.Installer == "pipx" {
+		commit, err := lastCommit(gitCloneURL(tool), "HEAD")
+		return Upstream{Commit: commit}, err
+	}
 	if tool.Installer == "custom" && tool.Branch != "" {
-		commit, err := branchCommit(gitCloneURL(tool), tool.Branch)
+		commit, err := lastCommit(gitCloneURL(tool), "refs/heads/"+tool.Branch)
 		return Upstream{Commit: commit}, err
 	}
 	var tag string
@@ -125,14 +134,14 @@ func newestTag(url string) (string, error) {
 	return newest, nil
 }
 
-func branchCommit(url, branch string) (string, error) {
-	out, err := lsRemote(url, "refs/heads/"+branch)
+func lastCommit(url, ref string) (string, error) {
+	out, err := lsRemote(url, ref)
 	if err != nil {
 		return "", err
 	}
 	commit, _, _ := strings.Cut(out, "\t")
 	if commit == "" {
-		return "", fmt.Errorf("%s has no branch %s", url, branch)
+		return "", fmt.Errorf("%s has no %s", url, ref)
 	}
 	return commit, nil
 }

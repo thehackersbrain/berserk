@@ -278,7 +278,13 @@ pipx)
     rm -rf "${venvs:?}/$2"
     ;;
   upgrade-all)
+    [[ $# == 1 || $2 == --skip && $# -gt 2 ]] || unexpected "unknown option"
     for p in $(installed pipx); do
+      [[ " ${*:3} " != *" $p "* ]] || continue
+      # New commits seldom come with a new version number, and then it does
+      # nothing.
+      read -r src _ <"$FAKE/db/pipx/$p"
+      [[ $src != git+* ]] || continue
       upgrade pipx "$p" "$bin"
       describe "$src"
     done
@@ -455,7 +461,9 @@ git)
         [[ $url != "$3" ]] || printf '%s\trefs/tags/%s\n' "$(commit 0)" "$tag"
       done < <(cat "$FAKE/tags" 2>/dev/null)
     elif [[ $# == 2 && $1 != -* ]]; then
-      lookup "$1" "$1" && printf '%s\t%s\n' "$(commit "$version")" "$2"
+      lookup "$1" "$1"
+      [[ $version != 1.0.0 ]] || lookup "git+$1" "$1" # as pipx calls it
+      printf '%s\t%s\n' "$(commit "$version")" "$2"
     else
       unexpected "unknown option"
     fi

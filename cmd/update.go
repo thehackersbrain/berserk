@@ -210,13 +210,17 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 
 	updates, n := findUpdates(reg, want, st)
 	failed.Add(n)
-	outdated := make([]registry.Tool, len(updates))
-	for i, u := range updates {
-		outdated[i] = u.tool
+	var outdated, outdatedPipx []registry.Tool
+	for _, u := range updates {
+		if u.tool.Installer == "pipx" {
+			outdatedPipx = append(outdatedPipx, u.tool)
+		} else {
+			outdated = append(outdated, u.tool)
+		}
 	}
 
 	// All that may need root, before the backends run at the same time.
-	mayNeedRoot := slices.Clone(outdated)
+	mayNeedRoot := slices.Concat(outdated, outdatedPipx)
 	for _, t := range reg.Tools {
 		if t.Installer == "npm" && want("npm") {
 			mayNeedRoot = append(mayNeedRoot, t)
@@ -259,7 +263,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 	}
 
 	for _, b := range []backendFn{
-		{"pipx", installer.UpdatePipx},
+		{"pipx", func() error { return installer.UpdatePipx(pipxFromGit(reg, st)) }},
 		{"cargo", installer.UpdateCargo},
 	} {
 		if !want(b.name) {
@@ -273,7 +277,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 			printMu.Unlock()
 			err := b.fn()
 			for _, t := range reg.Tools {
-				if t.Installer == b.name && !filled[t.Name] && err == nil {
+				if t.Installer == b.name && !filled[t.Name] && !installer.HasUpstream(t) && err == nil {
 					err = refresh(t, nil)
 				}
 			}
@@ -286,6 +290,11 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				printMu.Lock()
 				printOK("%s updated", b.name)
 				printMu.Unlock()
+			}
+			// Not at the same time: upgrade-all looks at every venv, even at
+			// those it skips.
+			if b.name == "pipx" && len(outdatedPipx) > 0 {
+				failed.Add(updateAll(outdatedPipx, opts, reg.Config.Parallel, st))
 			}
 		}(b)
 	}
@@ -410,7 +419,18 @@ type toolUpdate struct {
 	from, to installer.Upstream
 }
 
-// findUpdates asks upstream which binary and custom tools have a new version.
+// pipxFromGit returns pipx's names for the tools findUpdates looks after.
+func pipxFromGit(reg *registry.Registry, st *state.State) (names []string) {
+	for _, t := range reg.Tools {
+		if e, _ := st.Entry(t.Name); t.Installer == "pipx" && installer.HasUpstream(t) && installedByBerserk(t, st) && e.Package != "" {
+			names = append(names, e.Package)
+		}
+	}
+	return names
+}
+
+// findUpdates asks upstream which tools have something new: binaries, custom
+// tools with a repo, and Python tools from git.
 // A tool whose commands were deleted counts too. failed is the number of tools
 // it couldn't find out about.
 func findUpdates(reg *registry.Registry, want func(string) bool, st *state.State) (updates []toolUpdate, failed int32) {
@@ -436,7 +456,10 @@ func findUpdates(reg *registry.Registry, want func(string) bool, st *state.State
 
 			mu.Lock()
 			defer mu.Unlock()
-			has := installer.Upstream{Version: e.Version, Commit: e.Commit}
+			has := installer.Upstream{Commit: e.Commit}
+			if latest.Commit == "" {
+				has = installer.Upstream{Version: e.Version}
+			}
 			switch {
 			case err != nil:
 				failed++
