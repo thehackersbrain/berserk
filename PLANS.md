@@ -91,7 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| every failure prints the usage text | 7 |
 | pipx, go and cargo: `remove` fails when the package or command has another name (certipy, ligolo-ng), and the tool stays recorded | 10 |
 | a tool that left the catalog is handed to `pacman -Rns`, which doesn't have it | 10 |
 | custom: can't be removed | 11 |
@@ -121,7 +120,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
   - `doctor` checks `~/.local/bin` for npm instead of npm's own prefix.
 - [x] **6. Check the result.** If the entry has `bins`, look for them where that installer puts them. If one is missing, the install fails and nothing is recorded.
   - If they're there but the shell wouldn't find them, or would find another copy first, say so. Berserk Arch's zshrc puts `~/go/bin`, `~/.local/bin` and `~/.cargo/bin` at the end of `PATH`, so an older pacman copy in `/usr/bin` wins.
-- [ ] **7. Readable errors** [ran]. Every failure prints the full usage text after it. Show usage only for wrong flags or arguments.
+- [x] **7. Readable errors** [ran]. Every failure prints the full usage text after it. Show usage only for wrong flags or arguments.
 - [ ] **8. The catalog can ask for a newer berserk.** Read `min_berserk` and, when this berserk is older, stop with "update berserk first: sudo pacman -Syu". It has to ship now, so it's already on users' systems when phase 4 needs it. 0.5.0 and older can't know about it.
   - `berserk update` must still do its system steps when the catalog is too new, missing or broken. Today it loads the catalog first and stops there [ran], which would block the very update that fixes it. Only the tools step needs the catalog.
 
@@ -242,3 +241,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - npm tools: `extra/gemini-cli` from pacman installs into the same `/usr/lib/node_modules/@google/gemini-cli` that berserk 0.5.0 used. So before touching anything in `/usr`, berserk asks pacman who owns the folder, and leaves it if that's a package. It also leaves copies that aren't in its state. The move happens on `update` (all, `--tools`, `--backend npm` or by name) and when the tool is installed again.
 - `bins` (for phase 4, when the entries get it): a `binary` tool is installed under its catalog name, so that's its only possible entry, and a `git` tool's are its `entry_scripts` without the extension. For `system` and `custom`, berserk looks in all of `PATH`, plus `~/.local/bin`, `~/go/bin` and `~/.cargo/bin` for `custom`. A script that installs into a folder of its own, as opencode's does with `~/.opencode/bin`, would fail the check until a new shell has it in `PATH`: leave `bins` out there, or add a step that links the command.
 - The check runs after `install` and `update <tool>`, not in the full update, which goes backend by backend.
+- Usage text: a command that rejects its flags or arguments itself returns `usageErrorf(...)` (`cmd/usage.go`); any other error prints without it. A name that isn't in the catalog counts as any other error.

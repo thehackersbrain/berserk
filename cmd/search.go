@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/pterm/pterm"
@@ -52,7 +51,7 @@ Use 'berserk run <name>' to launch a matched container.`,
 
 		if opts.Query == "" && opts.Category == "" && opts.Installer == "" &&
 			searchProfile == "" && !searchInstalled && !searchAvailable {
-			return fmt.Errorf("provide a query or filter (--category, --installer, --profile, --installed, --available)")
+			return usageErrorf("provide a query or filter (--category, --installer, --profile, --installed, --available)")
 		}
 
 		var results []registry.Tool

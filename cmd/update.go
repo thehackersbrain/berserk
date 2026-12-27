@@ -38,23 +38,23 @@ var updateCmd = &cobra.Command{
 those tools are updated.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if updateBackend != "" && !validUpdateBackends[updateBackend] {
-			return fmt.Errorf("unknown backend %q (expected one of: pipx, cargo, npm, go, gem, git)", updateBackend)
+			return usageErrorf("unknown backend %q (expected one of: pipx, cargo, npm, go, gem, git)", updateBackend)
 		}
 		// --backend only narrows the all-backends sweep; combining it with
 		// explicit tool names or --profile is a category error, not a
 		// silent no-op.
 		if updateBackend != "" && (len(args) > 0 || updateProfile != "") {
-			return fmt.Errorf("--backend only applies to the no-arg update sweep; drop it when passing tool names or --profile")
+			return usageErrorf("--backend only applies to the no-arg update sweep; drop it when passing tool names or --profile")
 		}
 		// --profile and positional args also conflict — silently picking
 		// one over the other would mask user intent.
 		if updateProfile != "" && len(args) > 0 {
-			return fmt.Errorf("--profile and explicit tool names are mutually exclusive")
+			return usageErrorf("--profile and explicit tool names are mutually exclusive")
 		}
 
 		selected := len(args) > 0 || updateProfile != "" || updateBackend != ""
 		if selected && (updateTools || updateNoAUR) {
-			return fmt.Errorf("--tools and --no-aur only apply to the full update")
+			return usageErrorf("--tools and --no-aur only apply to the full update")
 		}
 
 		reg, opts, err := loadContext()

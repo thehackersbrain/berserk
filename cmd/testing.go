@@ -37,7 +37,6 @@ They can break: use it on a machine or VM you can afford to repair.
 Without a subcommand, shows whether it's on. Changes run through sudo.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cmd.SilenceUsage = true
 		return systemTesting().status()
 	},
 }
@@ -48,7 +47,6 @@ func init() {
 		Short: "Get Berserk Arch packages from the testing repo first",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
 			return systemTesting().enable()
 		},
 	}
@@ -57,7 +55,6 @@ func init() {
 		Short: "Go back to the stable repos only",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cmd.SilenceUsage = true
 			return systemTesting().disable()
 		},
 	}

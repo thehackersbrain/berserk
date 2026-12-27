@@ -47,13 +47,13 @@ first, even with --yes.`,
 		// flag silently dropped the args before, which masked user
 		// intent.
 		if installAll && len(args) > 0 {
-			return fmt.Errorf("--all takes no positional args; drop the tool names")
+			return usageErrorf("--all takes no positional args; drop the tool names")
 		}
 		if installProfile != "" && len(args) > 0 {
-			return fmt.Errorf("--profile takes no positional args; drop the tool names")
+			return usageErrorf("--profile takes no positional args; drop the tool names")
 		}
 		if len(installCategories) > 0 && len(args) > 0 {
-			return fmt.Errorf("--category takes no positional args; drop the tool names")
+			return usageErrorf("--category takes no positional args; drop the tool names")
 		}
 
 		reg, opts, err := loadContext()
@@ -76,7 +76,7 @@ first, even with --yes.`,
 		case len(installCategories) > 0:
 			cats := normalizeCategories(installCategories)
 			if len(cats) == 0 {
-				return fmt.Errorf("--category needs at least one category name")
+				return usageErrorf("--category needs at least one category name")
 			}
 			if unknown := reg.UnknownCategories(cats); len(unknown) > 0 {
 				return fmt.Errorf("unknown category/categories: %s — see `berserk list -c`", strings.Join(unknown, ", "))
@@ -107,7 +107,7 @@ first, even with --yes.`,
 				return nil
 			}
 		default:
-			return fmt.Errorf("no tools specified — pass tool names, --profile, --category, or --all")
+			return usageErrorf("no tools specified — pass tool names, --profile, --category, or --all")
 		}
 
 		// Real installs need a state handle so we can record successes;

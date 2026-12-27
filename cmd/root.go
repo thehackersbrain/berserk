@@ -28,6 +28,7 @@ var rootCmd = &cobra.Command{
 }
 
 func Execute() {
+	hideUsageOnFailure(rootCmd)
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}
