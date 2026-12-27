@@ -109,10 +109,12 @@ first, even with --yes.`,
 			return usageErrorf("no tools specified — pass tool names, --profile, --category, or --all")
 		}
 
-		// Real installs need a state handle so we can record successes;
-		// dry-run skips it because nothing is actually getting installed.
+		// Real installs need the state to record successes. A dry run only
+		// looks at what's installed already.
 		var st *state.State
-		if !opts.DryRun {
+		if opts.DryRun {
+			st = loadStateOrWarn()
+		} else {
 			st, err = state.Load()
 			if err != nil {
 				return fmt.Errorf("loading install state: %w", err)
@@ -276,13 +278,16 @@ func runInstalls(items []installItem, opts installer.Options, parallel bool, st 
 
 func installOne(it installItem, opts installer.Options, st *state.State, snap conflict.Snapshot) error {
 	t := it.tool
-	opts.Installed = installedByBerserk(t, st)
+	if !it.fallback {
+		opts.Recorded = recordedFor(t, st)
+	}
 
 	// Conflict snapshot is meaningful only for berserk-managed installs:
 	// "X is already installed via cargo, so don't overwrite via pipx" makes
 	// no sense for a system-fallback that explicitly asked for the system
-	// pkg mgr. Skip the warning for fallbacks.
-	if !it.fallback {
+	// pkg mgr. Skip the warning for fallbacks, and for what berserk installed:
+	// that one is updated, or replaced if the entry has another installer now.
+	if !it.fallback && opts.Recorded.Installer == "" {
 		if c := snap.Check(t.Name); c != "" {
 			printMu.Lock()
 			printWarn("%s already installed via %s", t.Name, c)
@@ -335,7 +340,9 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 	// ad-hoc system pkgs the user asked for by name; recording them would
 	// imply berserk owns their lifecycle, which it deliberately doesn't.
 	if !it.fallback && st != nil {
-		record(t, entry, st)
+		if err := settle(t, entry, st); err != nil {
+			return err
+		}
 	}
 
 	printMu.Lock()

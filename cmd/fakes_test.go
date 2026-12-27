@@ -47,7 +47,7 @@ func newFakeOS(t *testing.T) *fakeOS {
 		t.Fatal(err)
 	}
 	s := &fakeOS{t: t, root: root, home: filepath.Join(root, "home")}
-	for _, d := range []string{"fakes", "tools", "home", "tmp", "usr/bin"} {
+	for _, d := range []string{"fakes", "tools", "home", "tmp", "usr/bin", "usr/local/bin"} {
 		if err := os.MkdirAll(s.path(d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +102,7 @@ func (s *fakeOS) link(target, rel string) {
 
 func (s *fakeOS) env() []string {
 	path := []string{
-		s.path("fakes"), s.path("tools"), s.path("usr/bin"),
+		s.path("fakes"), s.path("tools"), s.path("usr/local/bin"), s.path("usr/bin"),
 		// Last, as in Berserk Arch's zshrc.
 		filepath.Join(s.home, "go/bin"), filepath.Join(s.home, ".local/bin"), filepath.Join(s.home, ".cargo/bin"),
 	}
@@ -213,7 +213,7 @@ var probes = []string{"sudo -v", "pipx list --short", "cargo install --list", "g
 	"go env GOBIN GOPATH", "gem env user_gemhome"}
 
 // inspects matches what berserk runs after an install, to see what it got.
-var inspects = regexp.MustCompile(`^(pipx environment --value PIPX_LOCAL_VENVS|go version -m /.*|gem specification [^ ]+|git (-c [^ ]+ )?-C [^ ]+ (rev-parse HEAD|diff --quiet .*|remote get-url origin)|pacman -Qq -- [^ ]+|git ls-remote .*)$`)
+var inspects = regexp.MustCompile(`^(pipx environment --value PIPX_LOCAL_VENVS|go version -m /.*|gem specification [^ ]+|git (-c [^ ]+ )?-C [^ ]+ (rev-parse HEAD|diff --quiet .*|remote get-url origin)|pacman -Qq -- [^ ]+|pacman -Rsp .*|git ls-remote .*)$`)
 
 // changes returns the commands berserk ran, without the probes. The home
 // directory is written as ~.

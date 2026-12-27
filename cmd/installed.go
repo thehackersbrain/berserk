@@ -41,8 +41,24 @@ func installedByBerserk(t registry.Tool, st *state.State) bool {
 	if st == nil {
 		return false
 	}
-	e, ok := st.Entry(t.Name)
-	return ok && e.Installer == t.Installer
+	return installer.SameWay(recordedFor(t, st), t)
+}
+
+// recordedFor is what the state has on a tool; empty if nothing.
+func recordedFor(t registry.Tool, st *state.State) state.Entry {
+	if st == nil {
+		return state.Entry{}
+	}
+	e, _ := st.Entry(t.Name)
+	return e
+}
+
+// settle makes the tool's links for sudo and records it.
+func settle(t registry.Tool, e state.Entry, st *state.State) error {
+	links, err := installer.LinkForRoot(t, e, recordedFor(t, st))
+	e.Links = links
+	record(t, e, st)
+	return err
 }
 
 // record saves what was installed. Failing to is a warning: the tool is there.
@@ -57,7 +73,7 @@ func record(t registry.Tool, e state.Entry, st *state.State) {
 // askForSudo asks for the password if any of the tools will need it.
 func askForSudo(tools []registry.Tool, opts installer.Options, st *state.State) {
 	for _, t := range tools {
-		opts.Installed = installedByBerserk(t, st)
+		opts.Recorded = recordedFor(t, st)
 		if installer.NeedsRoot(t, opts) {
 			installer.AskForSudo()
 			return

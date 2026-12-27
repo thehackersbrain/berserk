@@ -206,33 +206,58 @@ func findPipxApp(tool registry.Tool) (pipxApp, error) {
 	return pipxApp{}, fmt.Errorf("pipx has nothing installed from %s", pipxSource(tool))
 }
 
-// cargoInstalled reads `cargo install --list`:
+type crate struct {
+	name, version string
+	bins          []string
+}
+
+// cargoCrates reads `cargo install --list`:
 //
 //	ripgrep v14.1.0:
 //	    rg
-func cargoInstalled(crate string) (version string, bins []string, err error) {
+func cargoCrates() ([]crate, error) {
 	out, err := output("cargo", "install", "--list")
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
-	ours := false
+	var all []crate
 	for _, l := range strings.Split(out, "\n") {
 		if strings.HasPrefix(l, " ") {
-			if ours {
-				bins = append(bins, strings.TrimSpace(l))
+			if len(all) > 0 {
+				c := &all[len(all)-1]
+				c.bins = append(c.bins, strings.TrimSpace(l))
 			}
 			continue
 		}
-		f := strings.Fields(strings.TrimSuffix(l, ":"))
-		ours = len(f) > 1 && f[0] == crate
-		if ours {
-			version = strings.TrimPrefix(f[1], "v")
+		if f := strings.Fields(strings.TrimSuffix(l, ":")); len(f) > 1 {
+			all = append(all, crate{name: f[0], version: strings.TrimPrefix(f[1], "v")})
 		}
 	}
-	if version == "" {
-		return "", nil, fmt.Errorf("cargo doesn't list %s: %w", crate, ErrNotInstalled)
+	return all, nil
+}
+
+func cargoInstalled(name string) (version string, bins []string, err error) {
+	all, err := cargoCrates()
+	if err != nil {
+		return "", nil, err
 	}
-	return version, bins, nil
+	for _, c := range all {
+		if c.name == name {
+			return c.version, c.bins, nil
+		}
+	}
+	return "", nil, fmt.Errorf("cargo doesn't list %s: %w", name, ErrNotInstalled)
+}
+
+// cargoCrateWith finds the installed crate that has one of these commands.
+func cargoCrateWith(bins []string) (crate, bool) {
+	all, _ := cargoCrates()
+	for _, c := range all {
+		if slices.ContainsFunc(c.bins, func(b string) bool { return slices.Contains(bins, b) }) {
+			return c, true
+		}
+	}
+	return crate{}, false
 }
 
 // goInstalled looks for the commands built from a package, or from any below it

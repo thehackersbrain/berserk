@@ -1,8 +1,10 @@
 package installer
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 	"github.com/thehackersbrain/berserk/internal/state"
@@ -16,10 +18,12 @@ type Options struct {
 	// non-interactive mode masks legitimate prompts (replace-on-conflict,
 	// downgrade confirmations) that the user often needs to see.
 	AssumeYes bool
-	// Installed says that berserk's state already has this tool, installed
-	// with the same installer.
-	Installed bool
+	// Recorded is what berserk's state has on this tool; empty if nothing.
+	Recorded state.Entry
 }
+
+// installed says that berserk already installed this tool, and in the same way.
+func (o Options) installed(tool registry.Tool) bool { return SameWay(o.Recorded, tool) }
 
 // SetVerbose toggles the package-level Verbose flag that runCmd reads.
 // Call once at startup before any Install/Update/Remove invocation —
@@ -33,6 +37,10 @@ func Install(tool registry.Tool, opts Options) (state.Entry, error) {
 		if err := installDeps(tool, true, opts.AssumeYes); err != nil {
 			return state.Entry{}, err
 		}
+		if Moving(opts.Recorded, tool) {
+			fmt.Printf("[dry-run] would move %s from %s to %s\n", tool.Name, opts.Recorded.Installer, tool.Installer)
+			return state.Entry{}, nil
+		}
 		fmt.Printf("[dry-run] would install %s via %s\n", tool.Name, tool.Installer)
 		return state.Entry{}, nil
 	}
@@ -40,11 +48,15 @@ func Install(tool registry.Tool, opts Options) (state.Entry, error) {
 	if err := installDeps(tool, false, opts.AssumeYes); err != nil {
 		return state.Entry{}, fmt.Errorf("installing deps for %s: %w", tool.Name, err)
 	}
-	from, err := install(tool, opts)
+	how := install
+	if Moving(opts.Recorded, tool) {
+		how = replace
+	}
+	from, err := how(tool, opts)
 	if err != nil {
 		return state.Entry{}, err
 	}
-	return inspected(tool, opts, from), nil
+	return finished(tool, opts, from)
 }
 
 // install runs a tool's installer. It returns the version only for binary and
@@ -52,7 +64,7 @@ func Install(tool registry.Tool, opts Options) (state.Entry, error) {
 func install(tool registry.Tool, opts Options) (from Upstream, err error) {
 	switch tool.Installer {
 	case "pipx":
-		return from, Pipx(tool, opts.Installed)
+		return from, Pipx(tool, opts.installed(tool))
 	case "cargo":
 		return from, Cargo(tool)
 	case "go":
@@ -60,7 +72,7 @@ func install(tool registry.Tool, opts Options) (from Upstream, err error) {
 	case "gem":
 		return from, Gem(tool)
 	case "npm":
-		return from, Npm(tool, opts.Installed)
+		return from, Npm(tool, opts.installed(tool))
 	case "binary":
 		from.Version, err = Binary(tool, opts.InstallDir, opts.GithubToken)
 		return from, err
@@ -87,7 +99,12 @@ func install(tool registry.Tool, opts Options) (from Upstream, err error) {
 // errors on "already installed", `cargo install` skips already-installed
 // crates without --force, `gem install` won't bump versions, and `pacman -S
 // --needed` skips packages already present.
+//
+// A tool whose catalog entry changed its installer is installed the new way.
 func Update(tool registry.Tool, opts Options) (state.Entry, error) {
+	if Moving(opts.Recorded, tool) {
+		return Install(tool, opts)
+	}
 	if opts.DryRun {
 		if err := installDeps(tool, true, opts.AssumeYes); err != nil {
 			return state.Entry{}, err
@@ -105,7 +122,26 @@ func Update(tool registry.Tool, opts Options) (state.Entry, error) {
 	if err != nil {
 		return state.Entry{}, err
 	}
-	return inspected(tool, opts, from), nil
+	return finished(tool, opts, from)
+}
+
+// finished looks up what to record, and deletes what an earlier version of the
+// catalog entry installed and this one doesn't. The other installers do that
+// themselves.
+func finished(tool registry.Tool, opts Options, from Upstream) (state.Entry, error) {
+	e := inspected(tool, opts, from)
+	if tool.Installer != "binary" || !opts.installed(tool) || len(e.Bins) == 0 {
+		return e, nil
+	}
+	for _, old := range opts.Recorded.Bins {
+		if slices.ContainsFunc(e.Bins, func(b string) bool { return b == old || sameFile(b, old) }) {
+			continue
+		}
+		if err := removeFiles([]string{old}); err != nil && !errors.Is(err, ErrNotInstalled) {
+			return e, fmt.Errorf("updated, but its old command is still there: %w", err)
+		}
+	}
+	return e, nil
 }
 
 func update(tool registry.Tool, opts Options) (from Upstream, err error) {

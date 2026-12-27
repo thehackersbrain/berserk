@@ -70,6 +70,7 @@ func buildFor(dir, bin, osRelease string) {
 		"-X " + pkg + "/installer.GitInstallDir=" + optDir,
 		"-X " + pkg + "/installer.SystemPrefix=" + usrDir,
 		"-X " + pkg + "/installer.sudoRefresh=100ms",
+		"-X " + pkg + "/installer.RootBinDir=" + usrDir + "/local/bin",
 		"-X github.com/thehackersbrain/berserk/cmd.defaultConfigDir=" + optDir + "/.catalog",
 	}, " ")
 	args := []string{"build", "-ldflags", ldflags, "-o", bin}

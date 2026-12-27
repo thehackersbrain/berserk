@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -92,8 +93,13 @@ func keepSudoWarm() {
 // NeedsRoot reports whether installing or updating a tool will run sudo, as far
 // as can be told beforehand.
 func NeedsRoot(tool registry.Tool, opts Options) bool {
-	if len(tool.Depends["arch"]) > 0 {
+	if len(tool.Depends["arch"]) > 0 || NeedsRootToLink(tool, opts.Recorded) {
 		return true
+	}
+	if Moving(opts.Recorded, tool) {
+		if opts.Recorded.Installer == "system" || slices.ContainsFunc(opts.Recorded.Bins, func(b string) bool { return !canWrite(filepath.Dir(b)) }) {
+			return true
+		}
 	}
 	switch tool.Installer {
 	case "system", "aur":
@@ -103,7 +109,7 @@ func NeedsRoot(tool registry.Tool, opts Options) bool {
 	case "git":
 		return !canWrite(GitInstallDir)
 	case "npm": // a copy left in /usr by an old berserk
-		return opts.Installed && npmHas(SystemPrefix, npmName(tool))
+		return opts.installed(tool) && npmHas(SystemPrefix, npmName(tool))
 	case "custom":
 		return slices.ContainsFunc(tool.Steps, sudoLikely)
 	}

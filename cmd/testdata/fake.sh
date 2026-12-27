@@ -15,6 +15,7 @@
 #   tags           "<git url> <tag>", what `git ls-remote --tags` lists
 #   npm-scripts    npm packages with an install script
 #   repo-packages  what pacman's repos have
+#   needed-by      pacman packages that others depend on
 #   slow           when it exists, installs and updates take a moment, and note
 #                  in `running` when they start (+pipx) and end (-pipx)
 #   new-berserk    the berserk that `pacman -Syu` brings
@@ -70,7 +71,7 @@ die() { # die <exit code> <message>
 }
 
 inside() { # refuse paths outside the test's temp dir
-  [[ ($1 == "$FAKE"/* || $1/ == "$FAKE_OPT"/*) && $1 != *..* ]] || unexpected "path outside the test dir"
+  [[ ($1 == "$FAKE"/* || $1 == "$FAKE_USR"/* || $1/ == "$FAKE_OPT"/*) && $1 != *..* ]] || unexpected "path outside the test dir"
 }
 
 # lookup <source> <default package>: sets pkg, bins and version.
@@ -100,6 +101,13 @@ put_bins() { # put_bins <dir>
   local b
   mkdir -p "$1"
   for b in "${bins[@]}"; do
+    # Both refuse to overwrite what isn't theirs, each in its own way.
+    if [[ -e $1/$b ]] && ! grep -q "from $name" "$1/$b"; then
+      case $name in
+      npm) die 217 "npm error EEXIST: file already exists: $1/$b" ;;
+      pipx) echo "File exists at $1/$b, not modifying." >&2 && continue ;;
+      esac
+    fi
     printf '#!/bin/sh\necho "%s %s from %s"\n' "$b" "$version" "$name" >"$1/$b"
     chmod 755 "$1/$b"
   done
@@ -108,7 +116,9 @@ put_bins() { # put_bins <dir>
 forget() { # forget <manager> <package> <bin dir>
   local b
   read -r _ _ rest <"$FAKE/db/$1/$2"
-  for b in $rest; do rm -f "$3/$b"; done
+  for b in $rest; do
+    grep -qs "from $1" "$3/$b" && rm -f "$3/$b" # only its own
+  done
   rm -f "$FAKE/db/$1/$2"
 }
 
@@ -147,7 +157,7 @@ sudo)
   fi
   dir=${*: -1}
   dir=${dir%/*}
-  if [[ ($1 == install || $1 == rm) && -d $dir && ! -w $dir ]]; then
+  if [[ ($1 == install || $1 == rm || $1 == ln || $1 == mv) && -d $dir && ! -w $dir ]]; then
     # Root can write to a read-only folder.
     chmod u+w "$dir" && "$@"
     code=$?
@@ -550,6 +560,13 @@ pacman)
     ;;
   -Qq)
     [[ -e $FAKE/db/pacman/${names[0]} ]] || die 1 "error: package '${names[0]}' was not found"
+    echo "${names[0]}"
+    ;;
+  -Rsp)
+    if [[ -e $FAKE/needed-by ]] && grep -qxF -- "${names[0]}" "$FAKE/needed-by"; then
+      echo ":: removing ${names[0]} breaks dependency '${names[0]}' required by other" >&2
+      die 1 "error: failed to prepare transaction (could not satisfy dependencies)"
+    fi
     echo "${names[0]}"
     ;;
   -Spdd)

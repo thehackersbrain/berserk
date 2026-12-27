@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,20 +17,74 @@ import (
 // ErrNotInstalled means there was nothing to remove.
 var ErrNotInstalled = errors.New("it isn't installed")
 
-// Remove uninstalls a tool. What the state recorded about it goes first,
-// because its catalog entry may have changed since. If the entry is gone or uses
-// another installer now, tool has only its name and the recorded installer.
-// recorded is empty for a tool that isn't in the
-// state, and has only the installer when berserk 0.6 or older installed it.
+// Remove uninstalls a tool, and its links for sudo. What the state recorded about
+// it goes first, because its catalog entry may have changed since; see
+// AsRecorded. recorded is empty for a tool that isn't in the state, and has only
+// the installer when berserk 0.6 or older installed it.
 func Remove(tool registry.Tool, recorded state.Entry, opts Options) error {
-	e := recorded
-	if e.Updated.IsZero() {
-		var err error
-		if e, err = Inspect(tool, opts); err != nil {
-			e.Package = legacyPackage(tool, e.Package)
+	opts.Recorded = recorded
+	e := details(tool, recorded, opts)
+	for _, b := range e.Bins { // left by an install that was interrupted
+		if exists(aside(b)) && !exists(b) {
+			if err := move(aside(b), b); err != nil {
+				return err
+			}
 		}
 	}
+	err := removeAs(tool, e, opts)
+	if err != nil && !errors.Is(err, ErrNotInstalled) {
+		return err
+	}
+	tool.Root = false
+	if _, linkErr := LinkForRoot(tool, state.Entry{}, recorded); linkErr != nil {
+		return linkErr
+	}
+	return err
+}
 
+// details fills in what the state didn't record, as well as can be told.
+func details(tool registry.Tool, e state.Entry, opts Options) state.Entry {
+	if !e.Updated.IsZero() {
+		return e
+	}
+	links := e.Links
+	e, err := Inspect(tool, opts)
+	e.Links = links
+	if err == nil && len(e.Bins) > 0 {
+		return e
+	}
+	if err != nil {
+		e.Package = legacyPackage(tool, e.Package)
+	}
+	switch tool.Installer {
+	case "go": // built before Go stamped the package, or under another path
+		if dirs, err := binDirs(tool, "", nil); err == nil {
+			e.Bins = inDir(dirs[0], binaryBins(tool))
+		}
+	case "binary":
+		e.Bins = inDir(opts.InstallDir, binaryBins(tool))
+	case "cargo": // the crate may be named differently from its command
+		if crate, ok := cargoCrateWith(binaryBins(tool)); ok {
+			e.Package, e.Version = crate.name, crate.version
+			e.Bins = nil
+			if dirs, err := binDirs(tool, "", nil); err == nil {
+				e.Bins = inDir(dirs[0], crate.bins)
+			}
+		}
+	}
+	return e
+}
+
+func inDir(dir string, names []string) []string {
+	files := make([]string, len(names))
+	for i, n := range names {
+		files[i] = filepath.Join(dir, n)
+	}
+	return files
+}
+
+// removeAs removes what e describes.
+func removeAs(tool registry.Tool, e state.Entry, opts Options) error {
 	switch tool.Installer {
 	case "pipx":
 		return removePipx(e.Package)
@@ -38,32 +93,18 @@ func Remove(tool registry.Tool, recorded state.Entry, opts Options) error {
 			return err
 		}
 		return runCmd("cargo", "uninstall", e.Package)
-	case "go":
-		if len(e.Bins) == 0 { // built before Go stamped the package, or under another path
-			dirs, err := binDirs(tool, "", nil)
-			if err != nil {
-				return err
-			}
-			e.Bins = []string{filepath.Join(dirs[0], tool.Name)}
-		}
-		return removeFiles(e.Bins)
 	case "gem":
 		return removeGem(e.Package)
 	case "npm":
 		return npmRemove(e.Package)
-	case "binary":
-		if len(e.Bins) == 0 {
-			for _, bin := range binaryBins(tool) {
-				e.Bins = append(e.Bins, filepath.Join(opts.InstallDir, bin))
-			}
-		}
+	case "go", "binary":
 		return removeFiles(e.Bins)
 	case "system":
 		return removeSystem(e.Package, opts.AssumeYes)
 	case "git":
 		return gitRemove(tool.Name, e.Bins)
 	case "custom":
-		return removeCustom(tool, e.Bins, recorded.Installer != "", opts)
+		return removeCustom(tool, e.Bins, opts.Recorded.Installer != "", opts)
 	}
 	return fmt.Errorf("cannot remove %s (installer: %s)", tool.Name, tool.Installer)
 }
@@ -178,4 +219,13 @@ func removeFiles(files []string) error {
 		return ErrNotInstalled
 	}
 	return nil
+}
+
+// neededByOthers reports whether pacman would refuse to remove a package,
+// because others depend on it. -p only prints what it would do.
+func neededByOthers(pkg string) (bool, error) {
+	if exec.Command("pacman", "-Rsp", "--", pkg).Run() == nil {
+		return false, nil
+	}
+	return PacmanHas(pkg)
 }

@@ -230,7 +230,7 @@ func goOnWith(exe string, failed int32) error {
 func splitInstalled(tools []registry.Tool, st *state.State) (installed []registry.Tool, missing []string, err error) {
 	for _, t := range tools {
 		has := st.Has(t.Name)
-		if t.Installer == "system" {
+		if t.Installer == "system" && !installer.Moving(recordedFor(t, st), t) {
 			if has, err = installer.PacmanHasTool(t); err != nil {
 				return nil, nil, err
 			}
@@ -277,9 +277,14 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		}
 	}
 
+	moved := toMove(reg, st, want)
+
 	// All that may need root, before the backends run at the same time.
-	mayNeedRoot := slices.Concat(outdated, outdatedPipx)
+	mayNeedRoot := slices.Concat(moved, outdated, outdatedPipx)
 	for _, t := range reg.Tools {
+		if want(t.Installer) && installedByBerserk(t, st) && installer.NeedsRootToLink(t, recordedFor(t, st)) {
+			mayNeedRoot = append(mayNeedRoot, t)
+		}
 		if t.Installer == "npm" && want("npm") {
 			mayNeedRoot = append(mayNeedRoot, t)
 		}
@@ -296,7 +301,16 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 			record(t, entry, st)
 		}
 	}
-	filled := map[string]bool{}
+	filled := map[string]bool{} // done here, so not again below
+	if len(moved) > 0 {
+		names := make([]string, len(moved))
+		for i, t := range moved {
+			names[i] = fmt.Sprintf("%s (%s to %s)", t.Name, recordedFor(t, st).Installer, t.Installer)
+			filled[t.Name] = true
+		}
+		printInfo("The catalog installs these another way now: %s", strings.Join(names, ", "))
+		failed.Add(updateAll(moved, opts, reg.Config.Parallel, st))
+	}
 	if len(old) > 0 {
 		names := make([]string, len(old))
 		for i, t := range old {
@@ -316,6 +330,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		if err != nil {
 			return fmt.Errorf("updated, but berserk can't find it: %w", err)
 		}
+		entry.Links = recordedFor(t, st).Links
 		record(t, entry, st)
 		return nil
 	}
@@ -474,6 +489,26 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 	}
 
 	wg.Wait()
+
+	// Links for sudo, for the tools that updateAll didn't see to.
+	for _, t := range slices.Concat(outdated, outdatedPipx) {
+		filled[t.Name] = true
+	}
+	for _, t := range reg.Tools {
+		if !want(t.Installer) || filled[t.Name] || !installedByBerserk(t, st) {
+			continue
+		}
+		e := recordedFor(t, st)
+		links, err := installer.LinkForRoot(t, e, e)
+		if err != nil {
+			failed.Add(1)
+			printWarn("%s: %v", t.Name, err)
+		}
+		if !slices.Equal(links, e.Links) {
+			e.Links = links
+			record(t, e, st)
+		}
+	}
 	mentionSkipped(reg, want, only == "", st)
 
 	n = failed.Load()
@@ -576,6 +611,18 @@ func mentionSkipped(reg *registry.Registry, want func(string) bool, all bool, st
 	}
 }
 
+// toMove returns the tools whose catalog entry has another installer than when
+// they were installed.
+func toMove(reg *registry.Registry, st *state.State, want func(string) bool) []registry.Tool {
+	var tools []registry.Tool
+	for _, t := range reg.Tools {
+		if want(t.Installer) && installer.Moving(recordedFor(t, st), t) {
+			tools = append(tools, t)
+		}
+	}
+	return tools
+}
+
 // withoutDetails returns the tools that berserk 0.6 or older installed: it
 // recorded only the installer.
 func withoutDetails(reg *registry.Registry, st *state.State, want func(string) bool) []registry.Tool {
@@ -594,6 +641,9 @@ func withoutDetails(reg *registry.Registry, st *state.State, want func(string) b
 // pipx upgrade-all, cargo install-update -a, npm install -g, etc.
 // regardless — an extremely surprising "dry-run".
 func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, all bool, st *state.State) int32 {
+	for _, t := range toMove(reg, st, want) {
+		fmt.Printf("[dry-run] would move %s from %s to %s\n", t.Name, recordedFor(t, st).Installer, t.Installer)
+	}
 	for _, t := range withoutDetails(reg, st, want) {
 		fmt.Printf("[dry-run] would update %s on its own, once, to record exactly what's installed\n", t.Name)
 	}
@@ -663,14 +713,17 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool, st 
 	// One system update covers every pacman tool. It goes first, because the
 	// others may be built against what it brings.
 	var systemErr error
-	if !opts.DryRun && slices.ContainsFunc(tools, func(t registry.Tool) bool { return t.Installer == "system" }) {
+	if !opts.DryRun && slices.ContainsFunc(tools, func(t registry.Tool) bool {
+		return t.Installer == "system" && !installer.Moving(recordedFor(t, st), t)
+	}) {
 		printProgress("Updating the system...")
 		systemErr = installer.SystemUpgrade(opts.AssumeYes)
 	}
 
 	doOne := func(t registry.Tool) {
 		opts := opts // each tool its own, they may run in parallel
-		opts.Installed = installedByBerserk(t, st)
+		opts.Recorded = recordedFor(t, st)
+		moving := installer.Moving(opts.Recorded, t)
 		// On dry-run, installer.Update prints its own "[dry-run] would
 		// update X via Y" line. Wrapping it in "Updating..." +
 		// "X updated" would falsely imply the tool actually changed.
@@ -681,13 +734,16 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool, st 
 		}
 		var entry state.Entry
 		var err error
-		if t.Installer == "system" && systemErr != nil {
+		if t.Installer == "system" && systemErr != nil && !moving {
 			err = systemErr
 		} else {
 			entry, err = installer.Update(t, opts)
 		}
 		if err == nil && !opts.DryRun {
 			err = checkBins(t, opts)
+		}
+		if err == nil && !opts.DryRun && opts.Recorded.Installer != "" {
+			err = settle(t, entry, st)
 		}
 		if err != nil {
 			failed.Add(1)
@@ -698,9 +754,6 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool, st 
 		}
 		if opts.DryRun {
 			return
-		}
-		if opts.Installed {
-			record(t, entry, st)
 		}
 		printMu.Lock()
 		printOK("%s updated", t.Name)

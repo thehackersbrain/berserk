@@ -90,7 +90,7 @@ func toRemove(name string, reg *registry.Registry, st *state.State) (t registry.
 	if t, ok := reg.FindTool(name); ok {
 		recorded := entry(t.Name)
 		if recorded.Installer != "" && recorded.Installer != t.Installer {
-			return registry.Tool{Name: t.Name, Installer: recorded.Installer, RemoveSteps: t.RemoveSteps}, recorded, true
+			return installer.AsRecorded(*t, recorded), recorded, true
 		}
 		return *t, recorded, true
 	}

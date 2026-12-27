@@ -54,6 +54,10 @@ type Tool struct {
 	// install that they're really there.
 	Bins []string `yaml:"bins"`
 
+	// Root says the tool is run with sudo, which doesn't look in the home
+	// directory: its Bins get links in /usr/local/bin.
+	Root bool `yaml:"root"`
+
 	// Depends names native system packages required to install this tool
 	// (build prereqs for cargo/pipx tools, runtime libs for binary tools).
 	// Only the "arch" key (pacman) is used; older catalogs may also carry
@@ -311,6 +315,10 @@ func (r *Registry) Validate() error {
 			if !isSafeToolName(b) {
 				errs = append(errs, fmt.Sprintf("%s: bins %q must be a command name, without a path", ctx, b))
 			}
+		}
+
+		if t.Root && len(t.Bins) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: 'root' needs 'bins', the commands to link", ctx))
 		}
 
 		switch t.Installer {
