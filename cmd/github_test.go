@@ -29,6 +29,7 @@ type fakeGitHub struct {
 
 	mu       sync.Mutex
 	releases map[string][]asset // latest release by owner/name
+	tags     map[string]string  // its tag, v1.0.0 unless set
 	pages    map[string]string  // other files, by path
 	status   map[string]int     // forced status by path prefix
 	requests []string           // "<path> <Authorization header>"
@@ -47,6 +48,7 @@ func (g *fakeGitHub) reset() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.releases, g.pages, g.status, g.requests = map[string][]asset{}, map[string]string{}, map[string]int{}, nil
+	g.tags = map[string]string{}
 }
 
 // release makes assets the latest release of repo.
@@ -54,6 +56,13 @@ func (g *fakeGitHub) release(repo string, assets ...asset) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.releases[repo] = assets
+}
+
+// tag names the latest release of repo.
+func (g *fakeGitHub) tag(repo, tag string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.tags[repo] = tag
 }
 
 // page serves body at path, and returns its address.
@@ -102,7 +111,11 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			URL  string `json:"browser_download_url"`
 		}
 		var release struct {
+			Tag    string `json:"tag_name"`
 			Assets []wire `json:"assets"`
+		}
+		if release.Tag = g.tags[repo]; release.Tag == "" {
+			release.Tag = "v1.0.0"
 		}
 		for _, a := range assets {
 			release.Assets = append(release.Assets, wire{a.name, g.url + "/download/" + repo + "/" + a.name})

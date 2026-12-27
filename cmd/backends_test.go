@@ -102,6 +102,7 @@ func backendCases() map[string]backendCase {
 			},
 			newer: func(t *testing.T, _ *fakeOS) {
 				github.release("o/scanner", asset{"scanner.tar.gz", tarGz(t, "scanner", "#!/bin/sh\necho scanner 2.0.0\n")})
+				github.tag("o/scanner", "v2.0.0")
 			},
 			remove: &step{},
 		},

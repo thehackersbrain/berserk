@@ -13,14 +13,23 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
-	"github.com/thehackersbrain/berserk/internal/registry"
 	"gopkg.in/yaml.v3"
 )
 
-// Entry is one row in the state file.
+// Entry is one row in the state file: what was installed, so that a tool can
+// still be updated and removed after its catalog entry has changed.
 type Entry struct {
-	Installer string `yaml:"installer"`
+	Installer string   `yaml:"installer"`
+	Package   string   `yaml:"package,omitempty"` // the name the installer knows it by
+	Bins      []string `yaml:"bins,omitempty"`    // full paths of its commands
+	Version   string   `yaml:"version,omitempty"`
+	Commit    string   `yaml:"commit,omitempty"` // for tools installed from git
+
+	// Updated is when berserk last installed or updated the tool. berserk 0.6
+	// and older recorded only the installer, so there it's zero.
+	Updated time.Time `yaml:"updated,omitempty"`
 }
 
 // State tracks tools installed by berserk. The mutex serializes Save calls
@@ -85,23 +94,22 @@ func loadFrom(path string) (*State, error) {
 // Add records a successful install and persists immediately so a crash
 // after install (but before the next state operation) doesn't lose the
 // record. The disk write is atomic via temp file + rename.
-func (s *State) Add(t registry.Tool) error {
+func (s *State) Add(name string, e Entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.tools == nil {
 		s.tools = map[string]Entry{}
 	}
-	prev, hadPrev := s.tools[t.Name]
-	s.tools[t.Name] = Entry{
-		Installer: t.Installer,
-	}
+	prev, hadPrev := s.tools[name]
+	e.Updated = time.Now().UTC().Truncate(time.Second)
+	s.tools[name] = e
 	if err := s.saveLocked(); err != nil {
 		// Roll back the in-memory mutation so callers that read state in
 		// the same process don't see an entry that isn't on disk.
 		if hadPrev {
-			s.tools[t.Name] = prev
+			s.tools[name] = prev
 		} else {
-			delete(s.tools, t.Name)
+			delete(s.tools, name)
 		}
 		return err
 	}

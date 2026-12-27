@@ -25,6 +25,7 @@ var GitHubAPI = "https://api.github.com"
 var httpClient = &http.Client{Timeout: 5 * time.Minute}
 
 type ghRelease struct {
+	Tag    string    `json:"tag_name"`
 	Assets []ghAsset `json:"assets"`
 }
 
@@ -33,16 +34,18 @@ type ghAsset struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
+// Binary installs a tool from its latest GitHub release, and returns the tag.
+//
 //nolint:errcheck
-func Binary(tool registry.Tool, installDir, githubToken string) error {
+func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err error) {
 	if tool.Repo == "" {
-		return fmt.Errorf("binary installer: no repo defined for %s", tool.Name)
+		return "", fmt.Errorf("binary installer: no repo defined for %s", tool.Name)
 	}
 
 	url := fmt.Sprintf("%s/repos/%s/releases/latest", GitHubAPI, tool.Repo)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	if githubToken != "" {
@@ -51,17 +54,17 @@ func Binary(tool registry.Tool, installDir, githubToken string) error {
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("fetching release for %s: %w", tool.Name, err)
+		return "", fmt.Errorf("fetching release for %s: %w", tool.Name, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("GitHub API returned %d for %s", resp.StatusCode, tool.Repo)
+		return "", fmt.Errorf("GitHub API returned %d for %s", resp.StatusCode, tool.Repo)
 	}
 
 	var release ghRelease
 	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
-		return fmt.Errorf("decoding release: %w", err)
+		return "", fmt.Errorf("decoding release: %w", err)
 	}
 
 	pattern := tool.AssetPattern
@@ -75,12 +78,12 @@ func Binary(tool registry.Tool, installDir, githubToken string) error {
 	// happens to list it first.
 	downloadURL, assetName := pickAsset(release.Assets, pattern)
 	if downloadURL == "" {
-		return fmt.Errorf("no asset matching %q found for %s", pattern, tool.Name)
+		return "", fmt.Errorf("no asset matching %q found for %s", pattern, tool.Name)
 	}
 
 	tmp, err := os.CreateTemp("", "berserk-*-"+assetName)
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmpPath := tmp.Name()
 	// Defer Close so the FD doesn't leak on early-return error paths
@@ -92,7 +95,7 @@ func Binary(tool registry.Tool, installDir, githubToken string) error {
 
 	dlReq, err := http.NewRequest("GET", downloadURL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if githubToken != "" {
 		dlReq.Header.Set("Authorization", "Bearer "+githubToken)
@@ -100,24 +103,24 @@ func Binary(tool registry.Tool, installDir, githubToken string) error {
 
 	dlResp, err := httpClient.Do(dlReq)
 	if err != nil {
-		return fmt.Errorf("downloading %s: %w", assetName, err)
+		return "", fmt.Errorf("downloading %s: %w", assetName, err)
 	}
 	defer dlResp.Body.Close()
 
 	if dlResp.StatusCode != 200 {
-		return fmt.Errorf("downloading %s: HTTP %d", assetName, dlResp.StatusCode)
+		return "", fmt.Errorf("downloading %s: HTTP %d", assetName, dlResp.StatusCode)
 	}
 
 	if _, err := io.Copy(tmp, dlResp.Body); err != nil {
 		tmp.Close() //nolint:errcheck
-		return fmt.Errorf("writing download: %w", err)
+		return "", fmt.Errorf("writing download: %w", err)
 	}
 	// Capture the close error — ENOSPC and late flush failures only surface
 	// here, not from io.Copy (which returns once the user-space write loop
 	// finishes). Without this, a full disk produced a truncated tmp file
 	// that extractTarGz happily read as a valid archive header.
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("flushing download: %w", err)
+		return "", fmt.Errorf("flushing download: %w", err)
 	}
 
 	finalDest := filepath.Join(installDir, tool.Name)
@@ -130,7 +133,7 @@ func Binary(tool registry.Tool, installDir, githubToken string) error {
 	if needsSudo {
 		staging, err := os.CreateTemp("", "berserk-staged-"+tool.Name+"-*")
 		if err != nil {
-			return err
+			return "", err
 		}
 		staging.Close()
 		stagingDest = staging.Name()
@@ -140,26 +143,28 @@ func Binary(tool registry.Tool, installDir, githubToken string) error {
 	switch {
 	case strings.HasSuffix(assetName, ".tar.gz") || strings.HasSuffix(assetName, ".tgz"):
 		if err := extractTarGz(tmpPath, tool.Name, stagingDest); err != nil {
-			return fmt.Errorf("extracting %s: %w", assetName, err)
+			return "", fmt.Errorf("extracting %s: %w", assetName, err)
 		}
 	case strings.HasSuffix(assetName, ".zip"):
 		if err := extractZip(tmpPath, tool.Name, stagingDest); err != nil {
-			return fmt.Errorf("extracting %s: %w", assetName, err)
+			return "", fmt.Errorf("extracting %s: %w", assetName, err)
 		}
 	default:
 		if err := moveFile(tmpPath, stagingDest); err != nil {
-			return err
+			return "", err
 		}
 	}
 
 	if err := os.Chmod(stagingDest, 0o755); err != nil {
-		return fmt.Errorf("chmod %s: %w", stagingDest, err)
+		return "", fmt.Errorf("chmod %s: %w", stagingDest, err)
 	}
 
 	if needsSudo {
-		return runCmd("sudo", "install", "-m", "0755", stagingDest, finalDest)
+		if err := runCmd("sudo", "install", "-m", "0755", stagingDest, finalDest); err != nil {
+			return "", err
+		}
 	}
-	return nil
+	return release.Tag, nil
 }
 
 // pickAsset scores every asset whose name contains pattern and returns the

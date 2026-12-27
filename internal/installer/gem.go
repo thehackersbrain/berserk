@@ -2,18 +2,17 @@ package installer
 
 import "github.com/thehackersbrain/berserk/internal/registry"
 
-func Gem(tool registry.Tool) error {
-	pkg := tool.Package
-	if pkg == "" {
-		pkg = tool.Name
+func gemName(tool registry.Tool) string {
+	if tool.Package != "" {
+		return tool.Package
 	}
-	return runCmd("gem", "install", "--user-install", pkg)
+	return tool.Name
+}
+
+func Gem(tool registry.Tool) error {
+	return runCmd("gem", "install", "--user-install", gemName(tool))
 }
 
 func GemUpgrade(tool registry.Tool) error {
-	pkg := tool.Package
-	if pkg == "" {
-		pkg = tool.Name
-	}
-	return runCmd("gem", "update", "--user-install", pkg)
+	return runCmd("gem", "update", "--user-install", gemName(tool))
 }

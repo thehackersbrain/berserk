@@ -110,6 +110,10 @@ upgrade() { # upgrade <manager> <package> <bin dir>: to upstream's latest
   record "$1" "$src"
 }
 
+commit() { # commit <version>: the commit upstream was at then, 40 characters
+  printf '%040d\n' "${1//./}"
+}
+
 need_root() { # need_root <exit code> <message>
   [[ -n ${FAKE_AS_ROOT-} ]] || die "$1" "$2"
 }
@@ -165,7 +169,11 @@ npm)
     [[ $pkg != "$1" || ${bins[0]} != "$1" ]] || bins=("${1##*/}")
     dir=$modules/$1
     rm -rf "$dir" && mkdir -p "$dir" "$prefix/bin"
-    printf '{"name": "%s", "version": "%s"}\n' "$1" "$version" >"$dir/package.json"
+    if ((${#bins[@]} == 1)); then # both ways are common
+      printf '{"name": "%s", "version": "%s", "bin": "%s"}\n' "$1" "$version" "bin/${bins[0]}" >"$dir/package.json"
+    else
+      printf '{"name": "%s", "version": "%s", "bin": {%s}}\n' "$1" "$version" "$(printf '"%s": "x",' "${bins[@]}" | sed 's/,$//')" >"$dir/package.json"
+    fi
     put_bins "$dir/bin"
     for b in "${bins[@]}"; do ln -sf "$dir/bin/$b" "$prefix/bin/$b"; done
     if grep -qxF "$1" "$FAKE/npm-scripts" 2>/dev/null; then
@@ -216,9 +224,23 @@ npm error Remove arguments must only contain package names, eg:"
   ;;
 
 pipx)
-  bin=$HOME/.local/bin
+  bin=$HOME/.local/bin venvs=$HOME/.local/share/pipx/venvs
+  describe() { # what pipx and pip leave in the venv
+    local info=$venvs/$pkg/lib/python3.14/site-packages
+    rm -rf "${venvs:?}/$pkg" && mkdir -p "$info/${pkg//-/_}-$version.dist-info" "$info/dep-1.0.dist-info"
+    printf '{"main_package": {"package": "%s", "package_or_url": "%s", "package_version": "%s", "apps": [%s]}}\n' \
+      "$pkg" "$1" "$version" "$(printf '"%s",' "${bins[@]}" | sed 's/,$//')" >"$venvs/$pkg/pipx_metadata.json"
+    # A dependency from git, to not be mistaken for the package.
+    echo '{"url": "https://github.com/o/dep", "vcs_info": {"commit_id": "bad", "vcs": "git"}}' >"$info/dep-1.0.dist-info/direct_url.json"
+    [[ $1 != git+* ]] || printf '{"url": "%s", "vcs_info": {"commit_id": "%s", "vcs": "git"}}\n' "${1#git+}" "$(commit "$version")" \
+      >"$info/${pkg//-/_}-$version.dist-info/direct_url.json"
+  }
   case ${1-} in
   --version) echo 1.22.0 ;;
+  environment)
+    [[ "$*" == "environment --value PIPX_LOCAL_VENVS" ]] || unexpected "unknown option"
+    echo "$venvs"
+    ;;
   list)
     [[ ${2-} == --short ]] || unexpected "unknown option"
     for p in $(installed pipx); do
@@ -247,12 +269,19 @@ pipx)
     fi
     put_bins "$bin"
     record pipx "$src"
+    describe "$src"
     ;;
   uninstall)
     [[ -e $FAKE/db/pipx/${2-} ]] || die 1 "Nothing to uninstall for ${2-}"
     forget pipx "$2" "$bin"
+    rm -rf "${venvs:?}/$2"
     ;;
-  upgrade-all) for p in $(installed pipx); do upgrade pipx "$p" "$bin"; done ;;
+  upgrade-all)
+    for p in $(installed pipx); do
+      upgrade pipx "$p" "$bin"
+      describe "$src"
+    done
+    ;;
   upgrade-shared) ;;
   *) unexpected "unknown command" ;;
   esac
@@ -299,7 +328,21 @@ cargo)
 
 go)
   case ${1-} in
-  version) echo "go version go1.27.5 linux/amd64" ;;
+  version)
+    if [[ ${2-} == -m ]]; then
+      (($# == 3)) && inside "$3"
+      [[ -e $3 ]] || die 1 "stat $3: no such file or directory"
+      for f in "$FAKE"/db/go/*; do
+        read -r p version rest <"$f"
+        for b in $rest; do
+          [[ -e $3/$b ]] || continue
+          printf '%s: go1.27.5\n\tpath\t%s\n\tmod\t%s\t%s\th1:x=\n\tdep\tgithub.com/o/dep\tv9.9.9\th1:y=\n' "$3/$b" "$p" "$p" "v$version"
+        done
+      done
+      exit
+    fi
+    echo "go version go1.27.5 linux/amd64"
+    ;;
   env)
     [[ $* == "env GOBIN GOPATH" ]] || unexpected "only GOBIN and GOPATH are known"
     printf '%s\n' "${GOBIN-}" "${GOPATH:-$HOME/go}"
@@ -312,6 +355,7 @@ go)
     [[ ${b##*/} =~ ^v[0-9]+$ ]] && b=${b%/*}
     lookup "$p" "${b##*/}"
     put_bins "${GOBIN:-${GOPATH:-$HOME/go}/bin}"
+    record go "$p"
     ;;
   *) unexpected "unknown command" ;;
   esac
@@ -328,6 +372,12 @@ gem)
       read -r _ version _ <"$FAKE/db/gem/$p"
       echo "$p ($version)"
     done
+    ;;
+  "specification "*)
+    [[ -e $FAKE/db/gem/$2 ]] || die 1 "ERROR:  No gem matching '$2 (>= 0)' found"
+    read -r _ version rest <"$FAKE/db/gem/$2"
+    printf -- '--- !ruby/object:Gem::Specification\nname: %s\nversion: !ruby/object:Gem::Version\n  version: %s\nexecutables:\n' "$2" "$version"
+    for b in $rest; do echo "- $b"; done
     ;;
   "install --user-install "*)
     (($# == 3)) || unexpected "one gem at a time"
@@ -374,6 +424,7 @@ git)
     [[ -d ${2%/*} && -w ${2%/*} ]] || die 128 "fatal: could not create work tree dir '$2': Permission denied"
     mkdir -p "$2/.git"
     echo "$1 $branch" >"$2/.git/origin"
+    lookup "$1" "$1" && commit "$version" >"$2/.git/commit"
     bring "$1" "$2"
     ;;
   pull)
@@ -383,6 +434,12 @@ git)
     [[ -d $dir/.git ]] || die 128 "fatal: not a git repository"
     read -r url _ <"$dir/.git/origin"
     bring "$url" "$dir"
+    lookup "$url" "$url" && commit "$version" >"$dir/.git/commit"
+    ;;
+  rev-parse)
+    inside "$dir"
+    [[ $* == "rev-parse HEAD" ]] || unexpected "only HEAD is known"
+    cat "$dir/.git/commit"
     ;;
   *) unexpected "unknown command" ;;
   esac

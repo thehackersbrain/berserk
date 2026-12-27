@@ -308,6 +308,7 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 		printMu.Unlock()
 	}
 
+	var entry state.Entry
 	if it.aur != nil {
 		if opts.DryRun {
 			fmt.Printf("[dry-run] would install %s from the AUR with paru, after asking\n", t.Name)
@@ -316,8 +317,11 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 		if err := installAUR(t.Name); err != nil {
 			return err
 		}
-	} else if err := installer.Install(t, opts); err != nil {
-		return err
+	} else {
+		var err error
+		if entry, err = installer.Install(t, opts); err != nil {
+			return err
+		}
 	}
 
 	if opts.DryRun {
@@ -333,11 +337,7 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 	// ad-hoc system pkgs the user asked for by name; recording them would
 	// imply berserk owns their lifecycle, which it deliberately doesn't.
 	if !it.fallback && st != nil {
-		if err := st.Add(t); err != nil {
-			printMu.Lock()
-			printWarn("%s: installed, but recording state failed: %v", t.Name, err)
-			printMu.Unlock()
-		}
+		record(t, entry, st)
 	}
 
 	printMu.Lock()

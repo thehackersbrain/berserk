@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -211,13 +212,16 @@ func (s *fakeOS) readOnly(rel string) {
 var probes = []string{"sudo -v", "pipx list --short", "cargo install --list", "gem list",
 	"go env GOBIN GOPATH", "gem env user_gemhome"}
 
+// inspects matches what berserk runs after an install, to see what it got.
+var inspects = regexp.MustCompile(`^(pipx environment --value PIPX_LOCAL_VENVS|go version -m /.*|gem specification [^ ]+|git -C [^ ]+ rev-parse HEAD)$`)
+
 // changes returns the commands berserk ran, without the probes. The home
 // directory is written as ~.
 func (s *fakeOS) changes() []string {
 	s.t.Helper()
 	var out []string
 	for _, l := range strings.Split(s.read("log"), "\n") {
-		if l != "" && !slices.Contains(probes, l) {
+		if l != "" && !slices.Contains(probes, l) && !inspects.MatchString(l) {
 			out = append(out, strings.ReplaceAll(l, s.home+"/", "~/"))
 		}
 	}

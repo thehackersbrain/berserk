@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 in progress**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -103,7 +103,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 | binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
 | gem and git: `remove` says "removed" for a tool that isn't installed, and `update` says "updated" for a missing gem | 10, 12 |
 | when the state file can't be read, the full update installs every go tool in the catalog, and tries the same for gem and git tools | 12 |
-| pipx: `install` says "installed" and records the tool when pipx already had a package by that name and did nothing | 9 |
 
 Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
 
@@ -129,7 +128,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 
 ## Phase 2: update and remove do what they say (0.7.0)
 
-- [ ] **9. The state records enough.** Today it holds only the installer, so once a catalog entry changes, nothing knows how to update or remove what was installed. Record the installer, package name, commands with their paths, and version or commit. Entries from older versions get filled in at the next update, which reinstalls those tools once. The items below build on this.
+- [x] **9. The state records enough.** Today it holds only the installer, so once a catalog entry changes, nothing knows how to update or remove what was installed. Record the installer, package name, commands with their paths, and version or commit. Entries from older versions get filled in at the next update, which reinstalls those tools once. The items below build on this.
   - pipx: when it already has a package by that name, `pipx install` does nothing and exits 0, yet berserk records the tool as its own [ran]. Say that it was installed by hand, and replace it with the catalog's version (`--force`) or don't record it.
 - [ ] **10. Remove uses the right name.** `internal/installer/install.go:104` removes by catalog name. Use what the state recorded, then `package`/`bins` from the catalog. A tool that has left the catalog can then still be removed.
   - pipx: eight tools have another package name (certipy, capa, sherlock, pwncat, donut, wifite, responder, bloodhound-python).
@@ -251,3 +250,6 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - `berserk update` with a catalog it can't use does the system and the AUR, then ends with an error, because the tools weren't updated. That includes a system where `berserk sync` never ran.
 - Phase 1's "Done when" list passed on the VM on 2026-12-27, with 0.6.0rc1 built from `testing`: gemini-cli and codex, installed by the packaged 0.5.0, moved to `~/.local` and start; `remove` took gemini-cli away from `~/.local` and from `/usr`; a custom tool with variables across steps works; a dead URL is an error and isn't recorded; `berserk update` ran pacman (5 packages) with a catalog that asks for 0.8.0. Not run for real: the missing and broken catalogs, which the tests cover, and AUR updates, because there were none.
 - When testing on a VM, 0.5.0 without a terminal can lock you out of sudo (item 8b); `faillock --user <name>` shows it. In code, start anything that may be sudo with `installer.Command`, which adds `-n` when there's no terminal. Only the sudo calls inside `custom` steps are out of its reach.
+- State entries (item 9) have `installer`, `package`, `bins` (full paths), `version`, `commit` and `updated`. An entry without `updated` comes from 0.6 or older; the full update installs those again once, before the other backends start. `installer.Inspect` finds the details after an install, and `Install` and `Update` return them. A binary's version is its release tag, which can't be looked up afterwards. `system` tools record only the package, and `custom` ones only the `bins` from the catalog, so a custom tool's version is still missing for item 13.
+- pipx: a hand-installed package is replaced with the catalog's version, and berserk says so. The way to notice is that no venv from the tool's source is new after `pipx install`. The commit is in the venv's `direct_url.json`; dependencies can have one too.
+- pipx and npm both put commands in `~/.local/bin`. npm refuses to overwrite a file it doesn't own, so two tools with the same command name fail there with EEXIST.

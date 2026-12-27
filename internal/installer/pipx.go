@@ -2,12 +2,39 @@ package installer
 
 import (
 	"fmt"
+	"os"
+	"slices"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
-func Pipx(tool registry.Tool) error {
-	return pipxInstall(tool, false)
+// Pipx installs a tool. `pipx install` does nothing when it already has a
+// package by that name, even one from another source, and exits 0. So if it
+// didn't install anything, the tool is replaced with what the catalog asks for.
+func Pipx(tool registry.Tool, installedBefore bool) error {
+	before, err := pipxApps()
+	if err != nil {
+		return err
+	}
+	if err := pipxInstall(tool, false); err != nil {
+		return err
+	}
+	after, err := pipxApps()
+	if err != nil {
+		return err
+	}
+	// Other installs may be running, so only this tool's source counts.
+	if slices.ContainsFunc(after, func(a pipxApp) bool {
+		return a.from(tool) && !slices.ContainsFunc(before, func(b pipxApp) bool {
+			return b.name == a.name && b.written == a.written
+		})
+	}) {
+		return nil
+	}
+	if !installedBefore {
+		fmt.Fprintf(os.Stderr, "  pipx already has a %s that was installed by hand; replacing it with the catalog's\n", tool.Name)
+	}
+	return pipxInstall(tool, true)
 }
 
 // PipxReinstall forces pipx to replace an existing install. Used by Update so
@@ -16,25 +43,26 @@ func PipxReinstall(tool registry.Tool) error {
 	return pipxInstall(tool, true)
 }
 
-func pipxInstall(tool registry.Tool, force bool) error {
-	// Repo always means a GitHub owner/name pair. Package means a PyPI
-	// distribution name. If neither is set we fall back to the tool's own
-	// name (treated as a PyPI lookup).
-	var src string
+// pipxSource is what pipx installs from. Repo always means a GitHub owner/name
+// pair, Package a PyPI distribution name. With neither, it's the tool's own
+// name, as a PyPI lookup.
+func pipxSource(tool registry.Tool) string {
 	switch {
 	case tool.Repo != "":
-		src = fmt.Sprintf("git+https://github.com/%s", tool.Repo)
+		return "git+https://github.com/" + tool.Repo
 	case tool.Package != "":
-		src = tool.Package
+		return tool.Package
 	default:
-		src = tool.Name
+		return tool.Name
 	}
+}
 
+func pipxInstall(tool registry.Tool, force bool) error {
 	args := []string{"install"}
 	if force {
 		args = append(args, "--force")
 	}
-	args = append(args, src)
+	args = append(args, pipxSource(tool))
 	if tool.PythonVersion != "" {
 		args = append(args, "--python", "python"+tool.PythonVersion)
 	}

@@ -45,6 +45,15 @@ func installedByBerserk(t registry.Tool, st *state.State) bool {
 	return ok && e.Installer == t.Installer
 }
 
+// record saves what was installed. Failing to is a warning: the tool is there.
+func record(t registry.Tool, e state.Entry, st *state.State) {
+	if err := st.Add(t.Name, e); err != nil {
+		printMu.Lock()
+		defer printMu.Unlock()
+		printWarn("%s: installed, but recording state failed: %v", t.Name, err)
+	}
+}
+
 // askForSudo asks for the password if any of the tools will need it.
 func askForSudo(tools []registry.Tool, opts installer.Options, st *state.State) {
 	for _, t := range tools {
