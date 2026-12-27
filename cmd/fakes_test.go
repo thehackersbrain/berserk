@@ -164,6 +164,9 @@ func (s *fakeOS) exists(rel string) bool {
 // testdata/fake.sh.
 func (s *fakeOS) set(file string, lines ...string) {
 	s.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(s.path(file)), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
 	body := s.read(file) + strings.Join(lines, "\n") + "\n"
 	if err := os.WriteFile(s.path(file), []byte(body), 0o644); err != nil {
 		s.t.Fatal(err)

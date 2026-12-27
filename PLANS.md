@@ -80,10 +80,34 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 - [x] **CI on `testing`.** `test.yml` only runs on `main` and pull requests. Add the `testing` branch.
 - [x] **Fake system.** Extend the harness in `cmd/cli_test.go` with fake `sudo`, `npm`, `pipx`, `cargo`, `go`, `gem`, `git`, `pacman` and `paru`. Each logs its arguments and can be told to fail, or to copy npm 12's "scripts skipped, exit 0". `PATH` holds only the fakes and links to basic shell tools, so a missing fake fails the test instead of reaching the real system.
 - [x] **Fake GitHub.** A local test server for the binary installer. The API address and `/opt/berserk` become replaceable, following the `aur.RPC` pattern.
-- [ ] **Every backend.** Install, update and remove, each succeeding and failing. Check the commands run, the exit code, the message and the state file.
+- [x] **Every backend.** Install, update and remove, each succeeding and failing. Check the commands run, the exit code, the message and the state file.
 - [ ] **Custom steps** through a real `bash`: variables, `cd`, heredocs, `awk '{print $2}'`, and a `curl | bash` whose download fails.
 - [ ] **The rest.** Parallel installs under the race detector, `doctor`'s PATH edits in a temp home, and `conflict`'s parsing.
 - [ ] **`check-catalog`** in `berserk-toolings/berserk-dev-tools`: compares the version each entry would install with the newest one upstream, for every backend and pacman too. It flags entries that are behind, can't be installed, or compile when upstream has a prebuilt binary. It also loads the catalog with berserk itself and runs `bash -n` on custom steps. It learns the new fields as phases 2 and 3 add them. Run by hand before catalog pushes and when reviewing a PR; it can check a single file. It needs the network, so it's not in CI.
+
+### Known failures
+
+`cmd/backends_test.go` covers what works. These don't yet, all seen on the fake system with today's code. Each gets its test together with its fix.
+
+| What happens | Item |
+|---|---|
+| npm: skipped install scripts still count as installed | 4 |
+| npm: `remove` always fails: no sudo for `/usr`, and `@latest` in the name | 5 |
+| npm: `update` runs `npm update -g` even without npm tools, pacman's packages included | 5 |
+| custom: `exit 0` in one step, or `curl \| bash` with a failed download, still counts as installed | 2, 3 |
+| every failure prints the usage text | 7 |
+| pipx, go and cargo: `remove` fails when the package or command has another name (certipy, ligolo-ng), and the tool stays recorded | 10 |
+| a tool that left the catalog is handed to `pacman -Rns`, which doesn't have it | 10 |
+| custom: can't be removed | 11 |
+| `update <tool>` installs a tool you don't have, without recording it (seen with pipx) | 12 |
+| `update a b` runs `pacman -Syu` twice when both are pacman tools | 12 |
+| the full update skips binary and custom tools without a word | 13 |
+| the full update fails when `cargo-update` is missing, even without cargo tools | 16 |
+| git: after a failed venv setup, every retry says "already cloned" | 17 |
+| a tool named twice, or by name and alias, is installed twice | 18 |
+| binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
+| gem and git: `remove` says "removed" for a tool that isn't installed, and `update` says "updated" for a missing gem | **not in the plan** |
+| pipx: `install` says "installed" and records the tool when pipx already had a package by that name and did nothing | **not in the plan** |
 
 Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
 
@@ -209,3 +233,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - The fake system is `cmd/testdata/fake.sh` (one script, a symlink per command) and `cmd/fakes_test.go`. Tests steer it with small files in their temp dir, listed at the top of the script. Its exit codes come from the real tools on the VM. Several exit 0 without doing anything, so berserk can't trust the exit code alone: `pipx install` when the tool is already there, `gem uninstall`, `gem update` and `npm uninstall -g` when it isn't. `pipx uninstall` (1) and `cargo uninstall` (101) do fail.
 - If the first vim launch on a new install is `git commit -a`, Berserk Arch's vimrc installs its plugins with git's `GIT_INDEX_FILE` still set, which replaces the repo's index with fzf's. The commit is fine; `git reset` repairs the index. The bug is in `berserk-user-config`, not here.
 - The fake GitHub is `cmd/github_test.go`. `installer.GitHubAPI` and `installer.GitInstallDir` are linked into the test binary with `-ldflags -X`, so they must stay plain strings, and since every test shares those two, end-to-end tests can't use `t.Parallel`.
+- gem tools aren't on `PATH` after an install: `~/.local/share/gem/ruby/<version>/bin` isn't in Berserk Arch's zshrc, only `doctor` adds it. Item 6 can say so, item 17 adds the other missing folder to the zshrc.

@@ -118,7 +118,8 @@ sudo)
       [[ $a == /* || $a == *..* ]] && inside "$a"
     done
   fi
-  dir=$(dirname "${*: -1}")
+  dir=${*: -1}
+  dir=${dir%/*}
   if [[ $1 == install && -d $dir && ! -w $dir ]]; then
     # Root can write to a read-only folder.
     chmod u+w "$dir" && "$@"
