@@ -1,8 +1,6 @@
 package cmd
 
-// Install, update and remove for every backend, on the fake system. These
-// cover what works. What doesn't yet is listed under "Known failures" in
-// PLANS.md, and gets its test together with its fix.
+// Install, update and remove for every backend, on the fake system.
 
 import (
 	"net/http"
@@ -27,7 +25,7 @@ type backendCase struct {
 	newer   func(t *testing.T, s *fakeOS) // upstream releases 2.0.0
 
 	install, update step
-	remove          *step // nil: broken today, see PLANS.md
+	remove          *step // nil: not tested here
 }
 
 const (

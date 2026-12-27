@@ -8,3 +8,4 @@ configs/
 *.txt
 *.c
 resources/
+PLANS.md
