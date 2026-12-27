@@ -21,6 +21,10 @@ var bkBin, bkKaliBin string
 // share it: newFakeOS empties it, and end-to-end tests can't run in parallel.
 var optDir string
 
+// usrDir stands in for the /usr that berserk 0.5.0 installed npm tools into.
+// It's a link that newFakeOS points at the running test's own usr.
+var usrDir string
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "berserk-cli-test-")
 	if err != nil {
@@ -37,6 +41,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	optDir = filepath.Join(dir, "opt")
+	usrDir = filepath.Join(dir, "usr")
 	stopGitHub := github.start()
 	bkBin = filepath.Join(dir, "berserk")
 	// berserk only runs on Arch-based systems, but CI isn't one: link the test
@@ -62,6 +67,7 @@ func buildFor(dir, bin, osRelease string) {
 		"-X " + pkg + "/distro.archReleasePath=" + filepath.Join(dir, "no-arch-release"),
 		"-X " + pkg + "/installer.GitHubAPI=" + github.url,
 		"-X " + pkg + "/installer.GitInstallDir=" + optDir,
+		"-X " + pkg + "/installer.NpmSystemPrefix=" + usrDir,
 	}, " ")
 	args := []string{"build", "-ldflags", ldflags, "-o", bin}
 	if raceEnabled {

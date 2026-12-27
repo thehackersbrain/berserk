@@ -30,7 +30,10 @@ type backendCase struct {
 	remove          *step // nil: broken today, see PLANS.md
 }
 
-const venv, shims = "/venvs/scripts", "/bin"
+const (
+	venv, shims = "/venvs/scripts", "/bin"
+	npmInstall  = "npm install -g --prefix ~/.local --dangerously-allow-all-scripts "
+)
 
 func backendCases() map[string]backendCase {
 	latest := func(source string) func(*testing.T, *fakeOS) {
@@ -87,8 +90,10 @@ func backendCases() map[string]backendCase {
 		"npm": {
 			tool: "ai", yaml: `installer: npm, package: "@o/ai-cli@latest"`, command: "ai-cli",
 			newer:   latest("@o/ai-cli"),
-			install: step{[]string{"sudo npm install -g --dangerously-allow-all-scripts @o/ai-cli@latest"}, "npm install*"},
-			update:  step{[]string{"sudo npm install -g --dangerously-allow-all-scripts @o/ai-cli@latest"}, "npm install*"},
+			install: step{[]string{npmInstall + "@o/ai-cli@latest"}, "npm install*"},
+			update:  step{[]string{npmInstall + "@o/ai-cli@latest"}, "npm install*"},
+			// Without @latest, which npm refuses here.
+			remove: &step{[]string{"npm uninstall -g --prefix ~/.local @o/ai-cli"}, "npm uninstall*"},
 		},
 		"binary": {
 			tool: "scanner", yaml: "installer: binary, repo: o/scanner", command: "scanner",
@@ -294,7 +299,7 @@ func TestNpmInstallScriptsRun(t *testing.T) {
 		r := s.run(cfg, args...)
 		wantCode(t, r, 0)
 		mustNotContain(t, r, "scripts blocked")
-		if built := "usr/lib/node_modules/@o/ai-cli/built"; !s.exists(built) {
+		if built := "home/.local/lib/node_modules/@o/ai-cli/built"; !s.exists(built) {
 			t.Errorf("berserk %s: the install script didn't run", strings.Join(args, " "))
 		}
 	}
@@ -394,15 +399,17 @@ const sweepTools = `tools:
   - {name: other, installer: go, repo: o/other}
   - {name: wp, installer: gem, package: wpscan}
   - {name: scripts, installer: git, repo: o/scripts}
+  - {name: ai, installer: npm, package: "@o/ai-cli@latest"}
+  - {name: ai2, installer: npm}
 `
 
-// sweepSystem has every sweepTools tool except "other" installed.
+// sweepSystem has every sweepTools tool except "other" and "ai2" installed.
 func sweepSystem(t *testing.T) (*fakeOS, string) {
 	t.Helper()
 	s := newFakeOS(t)
 	cfg := catalog(t, map[string]*string{"packages/tools.yaml": ptr(sweepTools)})
 	wantCode(t, s.sh("cargo install cargo-update"), 0)
-	wantCode(t, s.run(cfg, "install", "webtool", "scan", "probe", "wp", "scripts"), 0)
+	wantCode(t, s.run(cfg, "install", "webtool", "scan", "probe", "wp", "scripts", "ai"), 0)
 	s.clear("log")
 	return s, cfg
 }
@@ -411,6 +418,7 @@ func TestUpdateBackends(t *testing.T) {
 	for backend, want := range map[string]string{
 		"pipx":  "pipx upgrade-all",
 		"cargo": "cargo install-update -a",
+		"npm":   npmInstall + "@o/ai-cli@latest",
 		"go":    "go install github.com/o/probe@latest",
 		"gem":   "gem update --user-install wpscan",
 		"git":   "git -C " + optDir + "/scripts pull --ff-only",
@@ -420,7 +428,7 @@ func TestUpdateBackends(t *testing.T) {
 			wantCode(t, s.run(cfg, "update", "--backend", backend), 0)
 			s.wantChanges(want)
 
-			s.set("fail", want)
+			s.set("fail", strings.ReplaceAll(want, "~", s.home))
 			r := s.run(cfg, "update", "--backend", backend)
 			wantCode(t, r, 1)
 			mustContain(t, r, "1 update(s) failed")
@@ -462,7 +470,7 @@ func TestFullUpdate(t *testing.T) {
 		s, cfg := sweepSystem(t)
 		r := s.run(cfg, "update", "--dry-run")
 		wantCode(t, r, 0)
-		mustContain(t, r, "would run: sudo pacman -Syu", "would run: pipx upgrade-all", "would update go tool: probe")
+		mustContain(t, r, "would run: sudo pacman -Syu", "would run: pipx upgrade-all", "would update go tool: probe", "would update npm tool: ai\n")
 		mustNotContain(t, r, "other") // not installed
 		s.wantChanges()
 	})

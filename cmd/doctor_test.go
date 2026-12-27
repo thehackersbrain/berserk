@@ -70,6 +70,12 @@ func TestDoctorLeavesAGoodPATHAlone(t *testing.T) {
 	}
 }
 
+// berserk installs npm tools with --prefix ~/.local, whatever npm's own is.
+func TestDoctorChecksWhereNpmToolsGo(t *testing.T) {
+	r := bk(t, catalog(t, nil), "doctor")
+	mustContain(t, r, "npm bin dir "+r.home+"/.local/bin")
+}
+
 func TestDoctorSetsUpWhatsMissing(t *testing.T) {
 	s := newFakeOS(t)
 	if err := os.Remove(optDir); err != nil {

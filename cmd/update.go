@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/thehackersbrain/berserk/internal/installer"
 	"github.com/thehackersbrain/berserk/internal/registry"
+	"github.com/thehackersbrain/berserk/internal/state"
 )
 
 var (
@@ -158,7 +159,6 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 	for _, b := range []backendFn{
 		{"pipx", installer.UpdatePipx},
 		{"cargo", installer.UpdateCargo},
-		{"npm", installer.UpdateNpm},
 	} {
 		if !want(b.name) {
 			continue
@@ -180,6 +180,29 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				printMu.Unlock()
 			}
 		}(b)
+	}
+
+	if want("npm") {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, t := range reg.Tools {
+				// One by one and only ours: `npm update -g` would take
+				// pacman's npm packages along.
+				if t.Installer != "npm" || !installedByBerserk(t, st) {
+					continue
+				}
+				printMu.Lock()
+				printProgress("Updating npm tool: %s", t.Name)
+				printMu.Unlock()
+				if err := installer.Npm(t, true); err != nil {
+					failed.Add(1)
+					printMu.Lock()
+					printWarn("npm update %s: %v", t.Name, err)
+					printMu.Unlock()
+				}
+			}
+		}()
 	}
 
 	if want("go") {
@@ -268,7 +291,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 // dryRunUpdateAllBackends prints the work the no-arg sweep WOULD do
 // without touching any pkg manager or running any goroutine. The bug it
 // closes: previously the sweep ignored opts.DryRun entirely and called
-// pipx upgrade-all, cargo install-update -a, sudo npm update -g, etc.
+// pipx upgrade-all, cargo install-update -a, npm install -g, etc.
 // regardless — an extremely surprising "dry-run".
 func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int32 {
 	st := loadStateOrWarn()
@@ -279,7 +302,11 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int
 		fmt.Println("[dry-run] would run: cargo install-update -a")
 	}
 	if want("npm") {
-		fmt.Println("[dry-run] would run: sudo npm update -g")
+		for _, t := range reg.Tools {
+			if t.Installer == "npm" && installedByBerserk(t, st) {
+				fmt.Printf("[dry-run] would update npm tool: %s\n", t.Name)
+			}
+		}
 	}
 	if want("go") {
 		for _, t := range reg.Tools {
@@ -320,7 +347,14 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool) int
 func updateAll(tools []registry.Tool, opts installer.Options, parallel bool) int32 {
 	var failed atomic.Int32
 
+	var st *state.State
+	if !opts.DryRun {
+		st = loadStateOrWarn()
+	}
+
 	doOne := func(t registry.Tool) {
+		opts := opts // each tool its own, they may run in parallel
+		opts.Installed = installedByBerserk(t, st)
 		// On dry-run, installer.Update prints its own "[dry-run] would
 		// update X via Y" line. Wrapping it in "Updating..." +
 		// "X updated" would falsely imply the tool actually changed.

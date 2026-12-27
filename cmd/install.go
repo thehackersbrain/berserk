@@ -274,6 +274,7 @@ func runInstalls(items []installItem, opts installer.Options, parallel bool, st 
 
 func installOne(it installItem, opts installer.Options, st *state.State, snap conflict.Snapshot) error {
 	t := it.tool
+	opts.Installed = installedByBerserk(t, st)
 
 	// Conflict snapshot is meaningful only for berserk-managed installs:
 	// "X is already installed via cargo, so don't overwrite via pipx" makes

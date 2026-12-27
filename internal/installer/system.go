@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -55,6 +56,29 @@ func InRepos(name string) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("looking up %s with pacman: %w: %s", name, err, strings.TrimSpace(string(out)))
+}
+
+// PacmanOwner returns the package that owns path, or "" when none does. Any
+// other pacman failure is an error, so a packaged binary is never overwritten
+// just because the check broke.
+func PacmanOwner(path string) (string, error) {
+	c := exec.Command("pacman", "-Qqo", "--", path)
+	c.Env = append(os.Environ(), "LC_ALL=C")
+	var stderr strings.Builder
+	c.Stderr = &stderr
+	out, err := c.Output()
+	switch {
+	case err == nil:
+		pkg := strings.TrimSpace(string(out))
+		if pkg == "" {
+			return "", fmt.Errorf("checking which package owns %s: pacman printed nothing", path)
+		}
+		return pkg, nil
+	case errors.Is(err, exec.ErrNotFound), strings.Contains(stderr.String(), "No package owns"):
+		return "", nil
+	default:
+		return "", fmt.Errorf("checking which package owns %s: %w: %s", path, err, strings.TrimSpace(stderr.String()))
+	}
 }
 
 func runPacman(assumeYes bool, op []string, pkgs ...string) error {

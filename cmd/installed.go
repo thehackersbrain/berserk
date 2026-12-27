@@ -34,6 +34,16 @@ func installedSet(tools []registry.Tool, st *state.State, pathFallback bool) map
 	return out
 }
 
+// installedByBerserk reports whether the state has this tool, installed the way
+// its catalog entry says now.
+func installedByBerserk(t registry.Tool, st *state.State) bool {
+	if st == nil {
+		return false
+	}
+	e, ok := st.Entry(t.Name)
+	return ok && e.Installer == t.Installer
+}
+
 // loadStateOrWarn loads state and surfaces a non-fatal warning on failure.
 // Read paths shouldn't abort just because the state file is unreadable —
 // PATH fallback still gives a usable (if less accurate) answer.

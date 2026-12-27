@@ -17,6 +17,9 @@ type Options struct {
 	// non-interactive mode masks legitimate prompts (replace-on-conflict,
 	// downgrade confirmations) that the user often needs to see.
 	AssumeYes bool
+	// Installed says that berserk's state already has this tool, installed
+	// with the same installer.
+	Installed bool
 }
 
 // SetVerbose toggles the package-level Verbose flag that runCmd reads.
@@ -48,7 +51,7 @@ func Install(tool registry.Tool, opts Options) error {
 	case "gem":
 		return Gem(tool)
 	case "npm":
-		return Npm(tool)
+		return Npm(tool, opts.Installed)
 	case "binary":
 		return Binary(tool, opts.InstallDir, opts.GithubToken)
 	case "git":
@@ -120,11 +123,7 @@ func Remove(tool registry.Tool, opts Options) error {
 		return runCmd("gem", "uninstall", pkg)
 
 	case "npm":
-		pkg := tool.Package
-		if pkg == "" {
-			pkg = tool.Name
-		}
-		return runCmd("npm", "uninstall", "-g", pkg)
+		return NpmRemove(tool)
 
 	case "binary":
 		return removeBinary(tool.Name, opts.InstallDir)

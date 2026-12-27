@@ -5,7 +5,7 @@
 # npm 12.2, pipx 1.22, cargo 1.101, gem 3.x and pacman 7.
 #
 # Everything lives under $FAKE, a temp dir of the running test, except
-# $FAKE_OPT, which stands in for /opt/berserk:
+# $FAKE_OPT, which stands in for /opt/berserk ($FAKE_USR is a link to $FAKE/usr):
 #   log            one line per command berserk ran
 #   fail           glob patterns; a matching command fails
 #   unexpected     commands no fake knows. Any line here fails the test
@@ -14,6 +14,7 @@
 #   npm-scripts    npm packages with an install script
 #   repo-packages  what pacman's repos have
 #   aur-updates    what `paru -Qua` lists
+#   pacman-owns    "<path below usr> <package>", files that belong to pacman
 #   upstream/<repo>  files a git clone or pull brings
 #   db/<manager>/<package>  what's installed: "<source> <version> <command>..."
 #   usr            stands in for /usr
@@ -144,6 +145,7 @@ npm)
     esac
     shift
   done
+  [[ $prefix != "$FAKE_USR" ]] || prefix=$FAKE/usr
   inside "$prefix"
   modules=$prefix/lib/node_modules
   if [[ ${words[*]-} == "config get prefix" ]]; then echo "$prefix" && exit; fi
@@ -401,6 +403,12 @@ pacman)
     sleep 0.01
   }
   case $op in
+  -Qqo)
+    while read -r owned pkg; do
+      [[ ${names[0]} != "$FAKE_USR/$owned" ]] || { echo "$pkg" && exit; }
+    done < <(cat "$FAKE/pacman-owns" 2>/dev/null)
+    die 1 "error: No package owns ${names[0]}"
+    ;;
   -Spdd)
     in_repos "${names[0]##*/}" || die 1 "error: target not found: ${names[0]}"
     echo "${names[0]##*/}"

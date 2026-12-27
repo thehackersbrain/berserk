@@ -75,6 +75,10 @@ func newFakeOS(t *testing.T) *fakeOS {
 	if err := os.MkdirAll(optDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	os.Remove(usrDir) //nolint:errcheck // there's none before the first test
+	if err := os.Symlink(s.path("usr"), usrDir); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		if u := s.read("unexpected"); u != "" && !s.allowUnexpected {
 			t.Errorf("berserk ran commands the fakes don't know:\n%s", u)
@@ -105,6 +109,7 @@ func (s *fakeOS) env() []string {
 	return append([]string{
 		"FAKE=" + s.root,
 		"FAKE_OPT=" + optDir,
+		"FAKE_USR=" + usrDir,
 		"HOME=" + s.home,
 		"XDG_STATE_HOME=" + filepath.Join(s.home, "state"),
 		"TMPDIR=" + s.path("tmp"),
@@ -202,13 +207,14 @@ func (s *fakeOS) readOnly(rel string) {
 // probes only look at the system. berserk runs them before most installs.
 var probes = []string{"sudo -v", "pipx list --short", "cargo install --list", "gem list"}
 
-// changes returns the commands berserk ran, without the probes.
+// changes returns the commands berserk ran, without the probes. The home
+// directory is written as ~.
 func (s *fakeOS) changes() []string {
 	s.t.Helper()
 	var out []string
 	for _, l := range strings.Split(s.read("log"), "\n") {
 		if l != "" && !slices.Contains(probes, l) {
-			out = append(out, l)
+			out = append(out, strings.ReplaceAll(l, s.home+"/", "~/"))
 		}
 	}
 	return out

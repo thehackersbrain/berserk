@@ -76,12 +76,8 @@ var backends = []backend{
 	{
 		name:        "npm",
 		versionArgs: []string{"--version"},
-		binPath: func() string {
-			if prefix := cmdOut("npm", "config", "get", "prefix"); prefix != "" {
-				return filepath.Join(prefix, "bin")
-			}
-			return ""
-		},
+		// Not npm's own prefix: berserk installs with --prefix ~/.local.
+		binPath: func() string { return home(".local/bin") },
 	},
 	{
 		name:        "git",
