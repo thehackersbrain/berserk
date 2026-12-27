@@ -157,6 +157,8 @@ sudo)
     done
   fi
   dir=${*: -1}
+  # Root can delete a folder with read-only ones in it.
+  [[ $1 != rm || ! -d $dir || -L $dir ]] || chmod -R u+w "$dir"
   dir=${dir%/*}
   if [[ ($1 == install || $1 == rm || $1 == ln || $1 == mv) && -d $dir && ! -w $dir ]]; then
     # Root can write to a read-only folder.

@@ -122,7 +122,13 @@ func gitRemove(name string, shims []string) error {
 		return ErrNotInstalled
 	}
 	for _, p := range append([]string{gitVenvPath(name), dest}, shims...) {
-		if err := os.RemoveAll(p); err != nil {
+		err := os.RemoveAll(p)
+		if errors.Is(err, fs.ErrPermission) {
+			// A tool that ran with sudo leaves files of root's behind, such as
+			// Python's caches.
+			err = runCmd("sudo", "rm", "-rf", "--", p)
+		}
+		if err != nil {
 			return fmt.Errorf("removing %s: %w", p, err)
 		}
 	}

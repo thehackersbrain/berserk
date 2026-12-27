@@ -322,3 +322,28 @@ func TestRootLinks(t *testing.T) {
 		mustContain(t, r, "'root' needs 'bins'")
 	})
 }
+
+// A tool that ran with sudo leaves files of root's in its clone, such as
+// Python's caches.
+func TestRemoveAGitToolThatRanAsRoot(t *testing.T) {
+	s := probeSystem(t)
+	cfg := probeCatalog(t, s, probeEntries["git"])
+	wantCode(t, s.run(cfg, "install", "probe"), 0)
+	cache := filepath.Join(optDir, "probe/__pycache__")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "x.pyc"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(cache, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(cache, 0o755) }) //nolint:errcheck
+	s.clear("log")
+	wantCode(t, s.run(cfg, "remove", "probe"), 0)
+	s.wantChanges("sudo rm -rf -- " + filepath.Join(optDir, "probe"))
+	if _, err := os.Stat(filepath.Join(optDir, "probe")); err == nil || len(s.copies()) != 0 {
+		t.Error("still there")
+	}
+}
