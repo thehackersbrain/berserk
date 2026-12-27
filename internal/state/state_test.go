@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-
-	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
 // withStateDir points Path() at a fresh tempdir for the duration of the test.
@@ -43,7 +41,7 @@ func TestLoadMissingFileReturnsEmpty(t *testing.T) {
 func TestAddPersistsAcrossLoad(t *testing.T) {
 	withStateDir(t)
 	s, _ := Load()
-	if err := s.Add(registry.Tool{Name: "netexec", Installer: "pipx"}); err != nil {
+	if err := s.Add("netexec", Entry{Installer: "pipx"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,7 +61,7 @@ func TestAddPersistsAcrossLoad(t *testing.T) {
 func TestRemoveDeletesEntry(t *testing.T) {
 	withStateDir(t)
 	s, _ := Load()
-	if err := s.Add(registry.Tool{Name: "nuclei", Installer: "go"}); err != nil {
+	if err := s.Add("nuclei", Entry{Installer: "go"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Remove("nuclei"); err != nil {
@@ -90,8 +88,8 @@ func TestRemoveMissingIsNoop(t *testing.T) {
 func TestNamesIsSnapshot(t *testing.T) {
 	withStateDir(t)
 	s, _ := Load()
-	_ = s.Add(registry.Tool{Name: "a", Installer: "pipx"})
-	_ = s.Add(registry.Tool{Name: "b", Installer: "pipx"})
+	_ = s.Add("a", Entry{Installer: "pipx"})
+	_ = s.Add("b", Entry{Installer: "pipx"})
 
 	names := s.Names()
 	// Mutating the snapshot must not affect future Names() calls.
@@ -113,7 +111,7 @@ func TestConcurrentAddIsSafe(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			name := "tool" + string(rune('A'+i%26)) + string(rune('0'+i/26))
-			_ = s.Add(registry.Tool{Name: name, Installer: "pipx"})
+			_ = s.Add(name, Entry{Installer: "pipx"})
 		}(i)
 	}
 	wg.Wait()
@@ -147,7 +145,7 @@ func TestAddRollsBackOnSaveFailure(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(berserkDir, 0o755) })
 
 	s, _ := Load()
-	err := s.Add(registry.Tool{Name: "newtool", Installer: "pipx"})
+	err := s.Add("newtool", Entry{Installer: "pipx"})
 	if err == nil {
 		t.Fatal("expected save to fail on read-only dir")
 	}
@@ -159,7 +157,7 @@ func TestAddRollsBackOnSaveFailure(t *testing.T) {
 func TestRemoveRollsBackOnSaveFailure(t *testing.T) {
 	dir := withStateDir(t)
 	s, _ := Load()
-	if err := s.Add(registry.Tool{Name: "tool", Installer: "pipx"}); err != nil {
+	if err := s.Add("tool", Entry{Installer: "pipx"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -186,7 +184,7 @@ func TestSaveCreatesParentDir(t *testing.T) {
 	}
 
 	s, _ := Load()
-	if err := s.Add(registry.Tool{Name: "x", Installer: "pipx"}); err != nil {
+	if err := s.Add("x", Entry{Installer: "pipx"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "berserk", "installed.yaml")); err != nil {

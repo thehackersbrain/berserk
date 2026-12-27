@@ -45,6 +45,27 @@ type Tool struct {
 	ArchPackage   string   `yaml:"arch_package"`
 	Steps         []string `yaml:"steps"`
 
+	// RemoveSteps undo Steps, and run the same way. An entry that moved from
+	// custom to another installer can keep them, for tools installed before.
+	RemoveSteps []string `yaml:"remove_steps"`
+
+	// Bins names the commands the tool installs, which often differ from its
+	// name (ligolo-ng installs proxy). With it, berserk checks after an
+	// install that they're really there.
+	Bins []string `yaml:"bins"`
+
+	// Root says the tool is run with sudo, which doesn't look in the home
+	// directory: its Bins get links in /usr/local/bin.
+	Root bool `yaml:"root"`
+
+	// Source is a second way to install the tool, by compiling upstream's
+	// newest commit: `berserk install --source`. See FromSource.
+	Source *Tool `yaml:"source"`
+
+	// Not from the catalog: FromSource sets these on what it returns.
+	Compiled bool  `yaml:"-"`
+	Entry    *Tool `yaml:"-"` // the tool's own entry
+
 	// Depends names native system packages required to install this tool
 	// (build prereqs for cargo/pipx tools, runtime libs for binary tools).
 	// Only the "arch" key (pacman) is used; older catalogs may also carry
@@ -62,6 +83,7 @@ type Profile struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
 	Includes    []string `yaml:"includes"`
+	Packages    []string `yaml:"packages"` // pacman packages without a tool entry
 }
 
 // Category is one declaration in categories.yaml. Categories are tags applied
@@ -69,8 +91,9 @@ type Profile struct {
 // a controlled vocabulary; `category:` values on tools must reference one of
 // these declarations.
 type Category struct {
-	Name        string `yaml:"name"`
-	Description string `yaml:"description"`
+	Name        string   `yaml:"name"`
+	Description string   `yaml:"description"`
+	Packages    []string `yaml:"packages"` // as in Profile
 }
 
 type Config struct {
@@ -107,10 +130,9 @@ func Load(path string) (*Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	expanded := os.ExpandEnv(string(data))
 
 	var reg Registry
-	if err := yaml.Unmarshal([]byte(expanded), &reg); err != nil {
+	if err := yaml.Unmarshal(data, &reg); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 
@@ -118,6 +140,9 @@ func Load(path string) (*Registry, error) {
 		reg.Config.InstallDir = "/usr/local/bin"
 	}
 
+	if err := reg.addPackages(); err != nil {
+		return nil, err
+	}
 	if err := reg.Validate(); err != nil {
 		return nil, err
 	}
@@ -178,17 +203,11 @@ func LoadDir(dir string) (*Registry, error) {
 	// Load config.yaml (flat schema, optional). Catalog files never carry
 	// runtime config so this is the one file we read separately, before
 	// folding everything else in.
-	configPath := filepath.Join(dir, "config.yaml")
-	if data, err := os.ReadFile(configPath); err == nil {
-		expanded := os.ExpandEnv(string(data))
-		var cfg Config
-		if err := yaml.Unmarshal([]byte(expanded), &cfg); err != nil {
-			return nil, fmt.Errorf("parsing %s: %w", configPath, err)
-		}
-		merged.Config = cfg
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("reading %s: %w", configPath, err)
+	cfg, err := LoadConfig(filepath.Join(dir, "config.yaml"))
+	if err != nil {
+		return nil, err
 	}
+	merged.Config = cfg
 
 	seenTool := map[string]string{}
 	seenProfile := map[string]string{}
@@ -199,10 +218,11 @@ func LoadDir(dir string) (*Registry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", p, err)
 		}
-		expanded := os.ExpandEnv(string(data))
 
+		// Not expanded like config.yaml: `$dir` or awk's `$2` in a custom
+		// step is for the shell that runs it.
 		var part Registry
-		if err := yaml.Unmarshal([]byte(expanded), &part); err != nil {
+		if err := yaml.Unmarshal(data, &part); err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", p, err)
 		}
 
@@ -237,10 +257,9 @@ func LoadDir(dir string) (*Registry, error) {
 		}
 	}
 
-	if merged.Config.InstallDir == "" {
-		merged.Config.InstallDir = "/usr/local/bin"
+	if err := merged.addPackages(); err != nil {
+		return nil, err
 	}
-
 	if err := merged.Validate(); err != nil {
 		return nil, err
 	}
@@ -253,6 +272,41 @@ func LoadDir(dir string) (*Registry, error) {
 
 // Validate checks structural integrity across the merged registry. Errors
 // accumulate so the user sees every problem at once instead of fix-and-rerun.
+// installerProblems checks the fields that the tool's installer needs.
+func (t Tool) installerProblems(ctx string) (errs []string) {
+	switch t.Installer {
+	case "":
+		errs = append(errs, fmt.Sprintf("%s: missing required field 'installer'", ctx))
+	case "pipx", "go":
+		if t.Repo == "" && t.Package == "" {
+			errs = append(errs, fmt.Sprintf("%s: %s installer needs 'repo' or 'package'", ctx, t.Installer))
+		}
+	case "binary":
+		if t.Repo == "" {
+			errs = append(errs, fmt.Sprintf("%s: binary installer needs 'repo'", ctx))
+		}
+	case "git":
+		if t.Repo == "" {
+			errs = append(errs, fmt.Sprintf("%s: git installer needs 'repo'", ctx))
+		}
+		if len(t.EntryScripts) > 0 && t.Runtime == "" {
+			errs = append(errs, fmt.Sprintf("%s: entry_scripts requires 'runtime' to be set", ctx))
+		}
+		if t.Runtime != "" && t.Runtime != "python" {
+			errs = append(errs, fmt.Sprintf("%s: unsupported runtime %q (supported: python)", ctx, t.Runtime))
+		}
+	case "custom":
+		if len(t.Steps) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: custom installer needs a non-empty 'steps' array", ctx))
+		}
+	case "cargo", "gem", "npm", "system":
+		// package/system fields default to t.Name, so always valid
+	default:
+		errs = append(errs, fmt.Sprintf("%s: unknown installer %q", ctx, t.Installer))
+	}
+	return errs
+}
+
 func (r *Registry) Validate() error {
 	var errs []string
 
@@ -308,36 +362,18 @@ func (r *Registry) Validate() error {
 			seenTool[a] = true
 		}
 
-		switch t.Installer {
-		case "":
-			errs = append(errs, fmt.Sprintf("%s: missing required field 'installer'", ctx))
-		case "pipx", "go":
-			if t.Repo == "" && t.Package == "" {
-				errs = append(errs, fmt.Sprintf("%s: %s installer needs 'repo' or 'package'", ctx, t.Installer))
+		for _, b := range t.Bins {
+			if !isSafeToolName(b) {
+				errs = append(errs, fmt.Sprintf("%s: bins %q must be a command name, without a path", ctx, b))
 			}
-		case "binary":
-			if t.Repo == "" {
-				errs = append(errs, fmt.Sprintf("%s: binary installer needs 'repo'", ctx))
-			}
-		case "git":
-			if t.Repo == "" {
-				errs = append(errs, fmt.Sprintf("%s: git installer needs 'repo'", ctx))
-			}
-			if len(t.EntryScripts) > 0 && t.Runtime == "" {
-				errs = append(errs, fmt.Sprintf("%s: entry_scripts requires 'runtime' to be set", ctx))
-			}
-			if t.Runtime != "" && t.Runtime != "python" {
-				errs = append(errs, fmt.Sprintf("%s: unsupported runtime %q (supported: python)", ctx, t.Runtime))
-			}
-		case "custom":
-			if len(t.Steps) == 0 {
-				errs = append(errs, fmt.Sprintf("%s: custom installer needs a non-empty 'steps' array", ctx))
-			}
-		case "cargo", "gem", "npm", "system":
-			// package/system fields default to t.Name, so always valid
-		default:
-			errs = append(errs, fmt.Sprintf("%s: unknown installer %q", ctx, t.Installer))
 		}
+
+		if t.Root && len(t.Bins) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: 'root' needs 'bins', the commands to link", ctx))
+		}
+
+		errs = append(errs, t.installerProblems(ctx)...)
+		errs = append(errs, t.sourceProblems(ctx)...)
 
 		// Tool's profile and category references must be declared. We only
 		// run these checks when the corresponding declaration list is
@@ -750,4 +786,27 @@ func SearchSlice(tools []Tool, opts SearchOpts) []Tool {
 		out[i] = h.tool
 	}
 	return out
+}
+
+// LoadConfig reads config files on top of each other: a key set in a later one
+// wins. Missing files are fine. They may use environment variables, such as
+// `github_token: $GITHUB_TOKEN`.
+func LoadConfig(files ...string) (Config, error) {
+	var cfg Config
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return Config{}, fmt.Errorf("reading %s: %w", f, err)
+		}
+		if err := yaml.Unmarshal([]byte(os.ExpandEnv(string(data))), &cfg); err != nil {
+			return Config{}, fmt.Errorf("parsing %s: %w", f, err)
+		}
+	}
+	if cfg.InstallDir == "" {
+		cfg.InstallDir = "/usr/local/bin"
+	}
+	return cfg, nil
 }

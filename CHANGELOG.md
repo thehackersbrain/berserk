@@ -4,6 +4,92 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
+## v0.8.0
+
+Tools can come from any release, or be compiled from the newest commit, and switch between the two.
+
+### ✨ Features
+
+- `berserk install --source <tool>` compiles upstream's newest commit instead of downloading a release, for tools whose catalog entry has a `source` block. Updates then follow the commits. Installing without `--source` goes back to the release. `berserk search info` shows which tools can do this.
+- `binary` tools can come as `.tar.xz`, `.tar.bz2`, `.tar.zst`, plain `.tar`, or a single compressed program. `asset_pattern` can have a `*` for the version in a name, and `bins` lists the programs to take from an archive.
+- `root: true` in an entry makes its commands work with plain `sudo`, through links in `/usr/local/bin`.
+- When a catalog entry changes its installer, the next update installs the tool the new way and removes the old copy. It used to skip the tool.
+- Profiles and categories can list pacman packages in `packages:`, without a tool entry for each.
+- Several pacman packages in one install share one `pacman -S`, and one question.
+- `cargo` tools with a `repo` are built from git.
+- `system` tools without a description show pacman's.
+- `python_version` works for a Python that isn't installed: pipx downloads it. When an entry's `python_version` changes, the next update installs the tool again with that Python.
+- `pip_deps` works for `pipx` tools too.
+
+### 🐛 Bug Fixes
+
+- Release files in a format berserk couldn't unpack were saved as if they were the program, and counted as installed.
+- `binary` never picks a `.deb`, `.rpm` or another package.
+- `berserk install` no longer tells you to remove a tool first when berserk itself installed it.
+- `berserk remove` works for git tools that ran with `sudo` and left files of root's behind.
+
+## v0.7.0
+
+`berserk update` and `berserk remove` now do what they say, for every kind of tool.
+
+### 💥 Breaking Changes
+
+- `berserk update <tool>` only updates. For a tool that isn't installed it fails and points to `berserk install`; it used to install it without recording it. `--profile` skips tools that aren't installed.
+- `berserk update` also updates the tools catalog, as `berserk sync` does. A directory given with `--config` is left alone.
+- Your settings belong in `~/.config/berserk/config.yaml`. Keys set there win over `/usr/share/berserk/config.yaml`, which still works, but an edit there can block catalog updates.
+
+### ✨ Features
+
+- The full update covers `binary` tools, when there's a new release, and `custom` tools whose catalog entry names a `repo`. Custom tools without one are listed, with the command that updates them. `--backend` takes `binary` and `custom` too.
+- Custom tools can be removed: a catalog entry can say how in `remove_steps`. Without them, berserk names the files to delete by hand.
+- berserk records what it installed: the package's own name, its commands, and the version or commit. Tools installed by older versions are updated once on their own, at the next `berserk update`, to fill that in.
+- If a system update brings a new berserk, that one does the rest of the update.
+
+### 🐛 Bug Fixes
+
+- Python tools installed from a git repo are updated when the repo has new commits. `pipx upgrade-all` left them alone until their version number changed.
+- `berserk remove` works for tools whose package or command has another name, such as certipy and ligolo-ng, and for tools that have left the catalog. It removes all versions of a gem, uses `sudo` for binaries in `/usr/local/bin`, and no longer says "removed" when there was nothing to remove.
+- `berserk install` replaces a pipx package you installed by hand with the catalog's version, and says so. It used to keep the old one and record it as its own.
+- A git tool whose setup failed can be installed again, and `/opt/berserk` is created when it's needed.
+- The full update no longer fails when `cargo-update` is missing. `berserk doctor` installs it with pacman instead of compiling it.
+- At most four tools are installed at a time; `install --all` used to start them all at once. Custom scripts, npm tools and gems run one by one.
+- A long batch asks for the sudo password once.
+- A tool named twice, or by its name and an alias, is installed once.
+- Several pacman tools named in one `berserk update` share a single system update.
+- With an unreadable state file, `berserk update` skips the tools and says why, instead of installing every go tool in the catalog.
+- An `install_dir` that doesn't exist yet is created.
+- When GitHub's request limit is used up, the error says so, and how to raise it.
+
+## v0.6.0
+
+"Installed" now means the tool really is installed.
+
+### 💥 Breaking Changes
+
+- npm tools go in `~/.local` instead of `/usr`, and need no `sudo`. Copies that older versions put in `/usr` move over at the next `berserk update`: the new copy is installed first, then the old one is removed. Copies that belong to a pacman package, such as `extra/gemini-cli`, are left alone.
+- `berserk update` updates only the npm tools berserk installed. It used to run `sudo npm update -g`, which also changed pacman's own npm packages.
+- The steps of a `custom` tool run in one bash, with `set -eo pipefail`. Variables and `cd` carry over from step to step. A step fails at its first failing command, also inside a pipe, unless it handles the failure itself.
+
+### ✨ Features
+
+- Catalog entries can list the commands they install in `bins`. If one is missing after the install, the install fails and isn't recorded. If your shell wouldn't find a command, or would run another copy first, berserk says so.
+- A catalog can ask for a newer berserk, with `min_berserk` in `catalog.yaml`. An older berserk then says to update it first, instead of failing on entries it doesn't understand.
+
+### 🐛 Bug Fixes
+
+- The install scripts of npm tools run. npm 12 skips them and only warns, so `gemini-cli` was reported as installed with parts of it missing.
+- `berserk remove` works for npm tools.
+- A failed download piped into a shell (`curl ... | bash`) no longer counts as installed.
+- Shell variables in `custom` steps reach the shell. berserk used to replace `$dir`, `$?` or awk's `$2` with nothing. Only `config.yaml` is still expanded.
+- `berserk update` still updates the system and the AUR when the catalog is missing, broken or too new, then reports that the tools weren't updated. `berserk self-update` no longer needs the catalog either.
+- berserk asks for the sudo password up front only when something it's about to do needs root. Without a terminal (scripts, cron), it no longer tries to ask: each try counted as a failed login, and three locked you out of sudo for ten minutes.
+- The usage text is shown only for wrong flags or arguments, not after every error.
+- `berserk doctor` checks `~/.local/bin` for npm, where berserk's npm tools are.
+
+### 🔧 Internal
+
+- End-to-end tests install, update and remove with every backend against stand-ins for the system's commands and GitHub. CI also runs on `testing`.
+
 ## v0.5.0
 
 ### ✨ Features

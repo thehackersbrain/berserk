@@ -1,14 +1,12 @@
 package cmd
 
 // End-to-end tests: build the real binary once and drive it as a user
-// would, against throwaway catalogs. Nothing here touches the network,
-// docker or the system package manager: installs use --dry-run, and the
-// catalog's `run` commands are plain `echo`s that `berserk run` execs via
+// would, against throwaway catalogs and a fake system (fakes_test.go).
+// Nothing here touches the network, docker or the real package managers, and
+// the catalog's `run` commands are plain `echo`s that `berserk run` execs via
 // /bin/sh.
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,12 +17,32 @@ import (
 
 var bkBin, bkKaliBin string
 
+// optDir stands in for /opt/berserk. It's linked into the binary, so all tests
+// share it: newFakeOS empties it, and end-to-end tests can't run in parallel.
+var optDir string
+
+// usrDir stands in for the /usr that berserk 0.5.0 installed npm tools into.
+// It's a link that newFakeOS points at the running test's own usr.
+var usrDir string
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "berserk-cli-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	// Or every run of a berserk built with -race takes a second longer.
+	if err := os.Setenv("GORACE", "atexit_sleep_ms=0"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	optDir = filepath.Join(dir, "opt")
+	usrDir = filepath.Join(dir, "usr")
+	stopGitHub := github.start()
 	bkBin = filepath.Join(dir, "berserk")
 	// berserk only runs on Arch-based systems, but CI isn't one: link the test
 	// binary against an Arch os-release, and a second one against Kali's.
@@ -32,6 +50,7 @@ func TestMain(m *testing.M) {
 	buildFor(dir, bkBin, "ID=arch\n")
 	buildFor(dir, bkKaliBin, "PRETTY_NAME=\"Kali GNU/Linux Rolling\"\nID=kali\nID_LIKE=debian\n")
 	code := m.Run()
+	stopGitHub()
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -42,10 +61,23 @@ func buildFor(dir, bin, osRelease string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	const pkg = "github.com/thehackersbrain/berserk/internal/distro"
-	ldflags := fmt.Sprintf("-X %s.osReleasePath=%s -X %s.archReleasePath=%s",
-		pkg, osReleasePath, pkg, filepath.Join(dir, "no-arch-release"))
-	build := exec.Command("go", "build", "-ldflags", ldflags, "-o", bin, "..")
+	const pkg = "github.com/thehackersbrain/berserk/internal"
+	ldflags := strings.Join([]string{
+		"-X " + pkg + "/distro.osReleasePath=" + osReleasePath,
+		"-X " + pkg + "/distro.archReleasePath=" + filepath.Join(dir, "no-arch-release"),
+		"-X " + pkg + "/installer.GitHubAPI=" + github.url,
+		"-X " + pkg + "/installer.GitHubWeb=" + github.url + "/web",
+		"-X " + pkg + "/installer.GitInstallDir=" + optDir,
+		"-X " + pkg + "/installer.SystemPrefix=" + usrDir,
+		"-X " + pkg + "/installer.sudoRefresh=100ms",
+		"-X " + pkg + "/installer.RootBinDir=" + usrDir + "/local/bin",
+		"-X github.com/thehackersbrain/berserk/cmd.defaultConfigDir=" + optDir + "/.catalog",
+	}, " ")
+	args := []string{"build", "-ldflags", ldflags, "-o", bin}
+	if raceEnabled {
+		args = append(args, "-race")
+	}
+	build := exec.Command("go", append(args, "..")...)
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "building berserk:", err)
@@ -153,29 +185,10 @@ type result struct {
 
 func (r result) out() string { return r.stdout + r.stderr }
 
+// bk runs berserk once on a fresh fake system.
 func bk(t *testing.T, cfg string, args ...string) result {
 	t.Helper()
-	home := t.TempDir()
-	full := append([]string{"--config", cfg}, args...)
-	c := exec.Command(bkBin, full...)
-	c.Env = []string{
-		"HOME=" + home,
-		"XDG_STATE_HOME=" + filepath.Join(home, "state"),
-		"PATH=" + os.Getenv("PATH"),
-		"NO_COLOR=1",
-		"TERM=dumb",
-	}
-	var so, se bytes.Buffer
-	c.Stdout, c.Stderr = &so, &se
-	err := c.Run()
-	code := 0
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		code = ee.ExitCode()
-	} else if err != nil {
-		t.Fatalf("running berserk: %v", err)
-	}
-	return result{so.String(), se.String(), code, home}
+	return newFakeOS(t).run(cfg, args...)
 }
 
 func mustContain(t *testing.T, r result, subs ...string) {

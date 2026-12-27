@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/thehackersbrain/berserk/internal/installer"
 )
 
 func TestSelfUpdateDecision(t *testing.T) {
@@ -99,7 +101,7 @@ func TestPacmanOwner(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("PATH", fakePacman(t, tc.script))
-			got, err := pacmanOwner("/usr/bin/berserk")
+			got, err := installer.PacmanOwner("/usr/bin/berserk")
 			if got != tc.want || (err != nil) != tc.wantErr {
 				t.Errorf("got %q, %v; want %q, error %v", got, err, tc.want, tc.wantErr)
 			}
@@ -107,7 +109,7 @@ func TestPacmanOwner(t *testing.T) {
 	}
 	t.Run("no pacman", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
-		if got, err := pacmanOwner("/usr/bin/berserk"); got != "" || err != nil {
+		if got, err := installer.PacmanOwner("/usr/bin/berserk"); got != "" || err != nil {
 			t.Errorf("got %q, %v; want unowned", got, err)
 		}
 	})

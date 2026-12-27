@@ -12,6 +12,7 @@ import (
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/installer"
 )
 
 // The pacman database lock, and the Berserk Arch package signing key
@@ -84,7 +85,7 @@ func (r fixRunner) run(name string, args ...string) error {
 		return nil
 	}
 	pterm.Println(pterm.Gray("$ ") + line)
-	c := exec.Command(name, args...)
+	c := installer.Command(name, args...)
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := c.Run(); err != nil {
 		return fmt.Errorf("%s: %w", line, err)

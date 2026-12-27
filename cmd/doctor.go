@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
 	"github.com/thehackersbrain/berserk/internal/installer"
+	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
 type backend struct {
@@ -76,12 +76,8 @@ var backends = []backend{
 	{
 		name:        "npm",
 		versionArgs: []string{"--version"},
-		binPath: func() string {
-			if prefix := cmdOut("npm", "config", "get", "prefix"); prefix != "" {
-				return filepath.Join(prefix, "bin")
-			}
-			return ""
-		},
+		// Not npm's own prefix: berserk installs with --prefix ~/.local.
+		binPath: func() string { return home(".local/bin") },
 	},
 	{
 		name:        "git",
@@ -242,7 +238,7 @@ var doctorCmd = &cobra.Command{
 		}
 
 		if cargoOK {
-			if _, err := exec.LookPath("cargo-install-update"); err != nil {
+			if !installer.HasCargoUpdate() {
 				items = append(items, bulletItem(false,
 					"cargo-install-update not found — installing cargo-update..."))
 				if err := pterm.DefaultBulletList.WithItems(items).Render(); err != nil {
@@ -250,11 +246,9 @@ var doctorCmd = &cobra.Command{
 				}
 				items = nil
 
-				installCmd := exec.Command("cargo", "install", "cargo-update")
-				installCmd.Stdout = os.Stdout
-				installCmd.Stderr = os.Stderr
-				if err := installCmd.Run(); err != nil {
-					pterm.Warning.Printfln("cargo install cargo-update failed: %v", err)
+				yes, _ := cmd.Flags().GetBool("yes")
+				if err := installer.System(registry.Tool{Name: "cargo-update"}, yes); err != nil {
+					pterm.Warning.Printfln("installing cargo-update failed: %v", err)
 				} else {
 					pterm.Success.Println("cargo-update installed — `cargo install-update -a` now available.")
 				}
@@ -265,37 +259,32 @@ var doctorCmd = &cobra.Command{
 		}
 
 		// Ensure /opt/berserk and /opt/berserk/bin exist and are user-owned.
-		if u, err := user.Current(); err != nil {
-			pterm.Warning.Printfln("cannot determine current user: %v", err)
+		if err := pterm.DefaultBulletList.WithItems(items).Render(); err != nil {
+			return err
+		}
+		items = nil
+		if err := installer.EnsureGitInstallDir(); err != nil {
+			items = append(items, bulletItem(false, fmt.Sprintf("%-6s %v", "git", err)))
 		} else {
-			if err := pterm.DefaultBulletList.WithItems(items).Render(); err != nil {
-				return err
-			}
-			items = nil
-
-			dirOK, msg := ensureGitInstallDir(installer.GitInstallDir, u.Uid+":"+u.Gid)
-			items = append(items, bulletItem(dirOK, fmt.Sprintf("%-6s %s", "git", pterm.Gray(msg))))
-
-			if dirOK {
-				binDir := installer.GitBinDir
-				if err := os.MkdirAll(binDir, 0o755); err != nil {
-					items = append(items, bulletItem(false,
-						fmt.Sprintf("  git  bin dir %s: %v", binDir, err)))
-				} else if !inPATH[filepath.Clean(binDir)] {
-					items = append(items, bulletItem(false,
-						fmt.Sprintf("  git  bin dir %s is not in PATH — attempting to fix...",
-							pterm.Yellow(binDir))))
-					if err := pterm.DefaultBulletList.WithItems(items).Render(); err != nil {
-						return err
-					}
-					items = nil
-					if err := appendToPATH(binDir); err != nil {
-						pterm.Warning.Printfln("could not add %s to PATH: %v", binDir, err)
-					}
-				} else {
-					items = append(items, bulletItem(true,
-						fmt.Sprintf("  git  bin dir %s", pterm.Gray(binDir))))
+			items = append(items, bulletItem(true, fmt.Sprintf("%-6s %s", "git", pterm.Gray(installer.GitInstallDir+" ready"))))
+			binDir := installer.GitBinDir
+			if err := os.MkdirAll(binDir, 0o755); err != nil {
+				items = append(items, bulletItem(false,
+					fmt.Sprintf("  git  bin dir %s: %v", binDir, err)))
+			} else if !inPATH[filepath.Clean(binDir)] {
+				items = append(items, bulletItem(false,
+					fmt.Sprintf("  git  bin dir %s is not in PATH — attempting to fix...",
+						pterm.Yellow(binDir))))
+				if err := pterm.DefaultBulletList.WithItems(items).Render(); err != nil {
+					return err
 				}
+				items = nil
+				if err := appendToPATH(binDir); err != nil {
+					pterm.Warning.Printfln("could not add %s to PATH: %v", binDir, err)
+				}
+			} else {
+				items = append(items, bulletItem(true,
+					fmt.Sprintf("  git  bin dir %s", pterm.Gray(binDir))))
 			}
 		}
 
@@ -347,34 +336,6 @@ func pathAlreadyExports(rcContent, binDir string) bool {
 		}
 	}
 	return false
-}
-
-// ensureGitInstallDir guarantees that dir exists and is writable by the current
-// user. If not, it creates it and chowns it via sudo. Returns (true, msg) on
-// success, (false, msg) on failure.
-func ensureGitInstallDir(dir, chownArg string) (bool, string) {
-	tmp, err := os.CreateTemp(dir, ".berserk-probe-*")
-	if err == nil {
-		tmp.Close()           //nolint:errcheck
-		os.Remove(tmp.Name()) //nolint:errcheck
-		return true, dir + " ready"
-	}
-
-	mkCmd := exec.Command("sudo", "mkdir", "-p", dir)
-	mkCmd.Stdout = os.Stdout
-	mkCmd.Stderr = os.Stderr
-	if err := mkCmd.Run(); err != nil {
-		return false, fmt.Sprintf("sudo mkdir %s failed: %v", dir, err)
-	}
-
-	chCmd := exec.Command("sudo", "chown", chownArg, dir)
-	chCmd.Stdout = os.Stdout
-	chCmd.Stderr = os.Stderr
-	if err := chCmd.Run(); err != nil {
-		return false, fmt.Sprintf("sudo chown %s %s failed: %v", chownArg, dir, err)
-	}
-
-	return true, dir + " created"
 }
 
 func bulletItem(success bool, text string) pterm.BulletListItem {

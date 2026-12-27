@@ -1,19 +1,17 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/installer"
 )
 
 const berserkRepo = "thehackersbrain/berserk"
@@ -41,7 +39,7 @@ latest GitHub release.`,
 			return fmt.Errorf("finding current executable: %w", err)
 		}
 		return selfUpdater{
-			owner:       pacmanOwner,
+			owner:       installer.PacmanOwner,
 			interactive: isInteractive(),
 			in:          promptIn,
 			sysUpdate:   func() error { return fixRunner{}.run("sudo", "pacman", "-Syu") },
@@ -89,35 +87,11 @@ func (u selfUpdater) run(exe string) error {
 	return nil
 }
 
-// pacmanOwner returns the package that owns path, or "" when none does. Any
-// other pacman failure is an error, so a packaged binary is never overwritten
-// just because the check broke.
-func pacmanOwner(path string) (string, error) {
-	c := exec.Command("pacman", "-Qqo", "--", path)
-	c.Env = append(os.Environ(), "LC_ALL=C")
-	var stderr strings.Builder
-	c.Stderr = &stderr
-	out, err := c.Output()
-	switch {
-	case err == nil:
-		pkg := strings.TrimSpace(string(out))
-		if pkg == "" {
-			return "", fmt.Errorf("checking which package owns %s: pacman printed nothing", path)
-		}
-		return pkg, nil
-	case errors.Is(err, exec.ErrNotFound), strings.Contains(stderr.String(), "No package owns"):
-		return "", nil
-	default:
-		return "", fmt.Errorf("checking which package owns %s: %w: %s", path, err, strings.TrimSpace(stderr.String()))
-	}
-}
-
 // downloadSelf replaces exe with the latest GitHub release.
 func downloadSelf(exe string) error {
-	_, opts, err := loadContext()
-	if err != nil {
-		return err
-	}
+	// Only for the GitHub token. A catalog that needs a newer berserk must not
+	// keep us from getting one.
+	_, opts, _ := loadContext()
 
 	url := fmt.Sprintf(
 		"https://github.com/%s/releases/latest/download/berserk-%s-%s",
@@ -178,7 +152,7 @@ func downloadSelf(exe string) error {
 		// `install` copies (not renames) — works across filesystems and
 		// over a running binary on Linux (the kernel keeps the inode of
 		// the running text segment open; the path swap is fine).
-		installCmd := exec.Command("sudo", "install", "-m", "0755", tmp.Name(), exe)
+		installCmd := installer.Command("sudo", "install", "-m", "0755", tmp.Name(), exe)
 		installCmd.Stdin = os.Stdin
 		installCmd.Stdout = os.Stdout
 		installCmd.Stderr = os.Stderr

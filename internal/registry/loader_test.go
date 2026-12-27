@@ -814,3 +814,51 @@ func TestUnknownCategories(t *testing.T) {
 		t.Errorf("got %v, want [recn]", got)
 	}
 }
+
+// Only config.yaml is expanded, for `github_token: $GITHUB_TOKEN`. Everything
+// in the catalog reaches the shell as written.
+func TestLoadDirExpandsOnlyConfig(t *testing.T) {
+	t.Setenv("BERSERK_TEST_TOKEN", "sesame")
+	t.Setenv("dir", "from the environment")
+	dir := t.TempDir()
+	const step = `dir=$(mktemp -d) && echo "$dir ${dir} $$ $?" | awk '{print $2}'`
+	for name, body := range map[string]string{
+		"config.yaml": "github_token: $BERSERK_TEST_TOKEN\ninstall_dir: ${BERSERK_TEST_TOKEN}/bin\n",
+		"tools.yaml":  "tools:\n  - name: own\n    installer: custom\n    description: costs $dir\n    steps:\n      - |-\n        " + step + "\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reg, err := LoadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reg.Config.GithubToken != "sesame" || reg.Config.InstallDir != "sesame/bin" {
+		t.Errorf("config.yaml wasn't expanded: %+v", reg.Config)
+	}
+	if got := reg.Tools[0].Steps[0]; got != step {
+		t.Errorf("step changed to %q, want %q", got, step)
+	}
+	if got := reg.Tools[0].Description; got != "costs $dir" {
+		t.Errorf("description changed to %q", got)
+	}
+
+	single, err := Load(filepath.Join(dir, "tools.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := single.Tools[0].Steps[0]; got != step {
+		t.Errorf("Load changed the step to %q", got)
+	}
+}
+
+func TestValidationChecksBins(t *testing.T) {
+	for bin, ok := range map[string]bool{"proxy": true, "wpa_supplicant-2.1": true, "../x": false, "a/b": false, "": false} {
+		r := Registry{Tools: []Tool{{Name: "x", Installer: "cargo", Bins: []string{bin}}}}
+		if err := r.Validate(); (err == nil) != ok {
+			t.Errorf("bins: [%q]: got error %v", bin, err)
+		}
+	}
+}

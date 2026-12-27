@@ -6,6 +6,8 @@ import (
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
+	"github.com/thehackersbrain/berserk/internal/installer"
+	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
 var infoCmd = &cobra.Command{
@@ -23,6 +25,10 @@ var infoCmd = &cobra.Command{
 			return fmt.Errorf("unknown tool: %s", args[0])
 		}
 
+		described := []registry.Tool{*t}
+		installer.Describe(described)
+		t = &described[0]
+
 		pterm.DefaultHeader.WithFullWidth().WithBackgroundStyle(pterm.NewStyle(pterm.BgDefault)).
 			WithTextStyle(pterm.NewStyle(pterm.Bold, pterm.FgCyan)).Println(t.Name)
 		pterm.Println()
@@ -32,6 +38,14 @@ var infoCmd = &cobra.Command{
 			{"Installer", t.Installer},
 			{"Categories", strings.Join(t.Category, ", ")},
 		}
+		fromSource := "no"
+		switch {
+		case t.Source != nil:
+			fromSource = "with --source (" + t.Source.Installer + ")"
+		case t.AlwaysCompiled():
+			fromSource = "always"
+		}
+		rows = append(rows, []string{"From source", fromSource})
 		if len(t.Steps) > 0 {
 			rows = append(rows, []string{"Custom steps", fmt.Sprintf("%d step(s)", len(t.Steps))})
 		}

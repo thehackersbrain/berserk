@@ -1,12 +1,12 @@
 package cmd
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/pterm/pterm"
 	"github.com/spf13/cobra"
 	"github.com/thehackersbrain/berserk/internal/docker"
+	"github.com/thehackersbrain/berserk/internal/installer"
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
@@ -52,9 +52,10 @@ Use 'berserk run <name>' to launch a matched container.`,
 
 		if opts.Query == "" && opts.Category == "" && opts.Installer == "" &&
 			searchProfile == "" && !searchInstalled && !searchAvailable {
-			return fmt.Errorf("provide a query or filter (--category, --installer, --profile, --installed, --available)")
+			return usageErrorf("provide a query or filter (--category, --installer, --profile, --installed, --available)")
 		}
 
+		installer.Describe(reg.Tools) // the query looks at descriptions too
 		var results []registry.Tool
 
 		if searchProfile != "" {
