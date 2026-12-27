@@ -13,6 +13,11 @@ import (
 // CustomInstall runs the tool's install steps in one bash, so variables, `cd`
 // and functions carry over from step to step.
 func CustomInstall(tool registry.Tool) error {
+	return runSteps(tool.Name, tool.Steps, "install")
+}
+
+// runSteps runs all steps in one bash. what is the job they do, for errors.
+func runSteps(name string, steps []string, what string) error {
 	// The shell notes here which step it's at. An exit code alone can't tell
 	// a finished install from an `exit 0` halfway. It's a file, not a pipe: a
 	// step may leave a program running, which would hold a pipe open.
@@ -24,7 +29,7 @@ func CustomInstall(tool registry.Tool) error {
 	defer os.Remove(f.Name()) //nolint:errcheck
 
 	// The name after the script is what bash calls itself in its own errors.
-	cmd := exec.Command("bash", "-c", stepScript(tool.Steps, f.Name()), tool.Name)
+	cmd := exec.Command("bash", "-c", stepScript(steps, f.Name()), name)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -34,11 +39,11 @@ func CustomInstall(tool registry.Tool) error {
 	step, _ := strconv.Atoi(strings.TrimSpace(string(note)))
 	switch {
 	case step == 0 && runErr != nil:
-		return fmt.Errorf("running the install steps: %w", runErr)
+		return fmt.Errorf("running the %s steps: %w", what, runErr)
 	case runErr != nil:
-		return fmt.Errorf("step %d of %d failed: %w", step, len(tool.Steps), runErr)
-	case step != len(tool.Steps):
-		return fmt.Errorf("step %d of %d ended the install early", step, len(tool.Steps))
+		return fmt.Errorf("step %d of %d failed: %w", step, len(steps), runErr)
+	case step != len(steps):
+		return fmt.Errorf("step %d of %d ended the %s early", step, len(steps), what)
 	}
 	return nil
 }

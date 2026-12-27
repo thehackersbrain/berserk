@@ -45,6 +45,10 @@ type Tool struct {
 	ArchPackage   string   `yaml:"arch_package"`
 	Steps         []string `yaml:"steps"`
 
+	// RemoveSteps undo Steps, and run the same way. An entry that moved from
+	// custom to another installer can keep them, for tools installed before.
+	RemoveSteps []string `yaml:"remove_steps"`
+
 	// Bins names the commands the tool installs, which often differ from its
 	// name (ligolo-ng installs proxy). With it, berserk checks after an
 	// install that they're really there.

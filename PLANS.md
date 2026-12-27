@@ -91,7 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| custom: can't be removed | 11 |
 | `update <tool>` installs a tool you don't have, without recording it (seen with pipx) | 12 |
 | `update a b` runs `pacman -Syu` twice when both are pacman tools | 12 |
 | the full update skips binary and custom tools without a word | 13 |
@@ -132,7 +131,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
   - pipx: eight tools have another package name (certipy, capa, sherlock, pwncat, donut, wifite, responder, bloodhound-python).
   - go: ligolo-ng installs `proxy`.
   - gem and git: `remove` says "removed" for a tool that isn't installed [ran]. Look first, as npm does since item 5.
-- [ ] **11. Custom tools can be removed** with `remove_steps`. Without them, say what to do by hand, as today.
+- [x] **11. Custom tools can be removed** with `remove_steps`. Without them, say what to do by hand, as today.
 - [ ] **12. `update` only updates** [ran]. `berserk update <tool>` installs a tool you don't have and doesn't record it. Refuse and point to `berserk install`. With `--profile`, skip tools that aren't installed. For pacman tools, "installed" means pacman has it, whoever installed it. Run `pacman -Syu` once, not once per pacman tool.
   - gem: `update` says "updated" for a gem that isn't installed [ran].
   - When the state file can't be read, the full update installs every go tool in the catalog, and tries the same for gem and git tools [ran]. Skip the tools step and report the state file instead.
@@ -252,3 +251,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - pipx: a hand-installed package is replaced with the catalog's version, and berserk says so. The way to notice is that no venv from the tool's source is new after `pipx install`. The commit is in the venv's `direct_url.json`; dependencies can have one too.
 - pipx and npm both put commands in `~/.local/bin`. npm refuses to overwrite a file it doesn't own, so two tools with the same command name fail there with EEXIST.
 - Remove (item 10): a tool berserk recorded that is already gone from disk is dropped from the state with "was already gone", exit 0. One it never recorded and can't find is an error. After an update there are two versions of a gem, and a plain `gem uninstall` then only asks which, removes nothing and exits 0; berserk uses `--all --executables`. Binaries in a root-owned folder are deleted with sudo; before, that failed.
+- `remove_steps` (item 11) are allowed with any installer, so an entry that moves from `custom` to `binary` can keep them for tools installed before (item 22). They run also when only leftovers are there, so write them to cope with missing files (`rm -f`). Give custom entries `bins` too: without them berserk can't tell that a tool was deleted by hand, and keeps listing it.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 	"github.com/thehackersbrain/berserk/internal/state"
@@ -60,7 +61,7 @@ func Remove(tool registry.Tool, recorded state.Entry, opts Options) error {
 	case "git":
 		return gitRemove(tool.Name, e.Bins)
 	case "custom":
-		return fmt.Errorf("%s was installed via a custom script; remove it manually", tool.Name)
+		return removeCustom(tool, e.Bins, recorded.Installer != "", opts)
 	}
 	return fmt.Errorf("cannot remove %s (installer: %s)", tool.Name, tool.Installer)
 }
@@ -76,6 +77,46 @@ func legacyPackage(tool registry.Tool, found string) string {
 	default:
 		return tool.Name
 	}
+}
+
+// removeCustom runs a custom tool's remove_steps. bins are the commands that
+// were recorded; the catalog may name some since.
+func removeCustom(tool registry.Tool, bins []string, recorded bool, opts Options) error {
+	known := len(bins) > 0 || len(tool.Bins) > 0
+	if len(bins) == 0 {
+		now, err := Inspect(tool, opts)
+		if err != nil {
+			return err
+		}
+		bins = now.Bins
+	}
+	left := slices.DeleteFunc(slices.Clone(bins), func(f string) bool {
+		_, err := os.Lstat(f)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+	gone := len(left) == 0 && (known || !recorded)
+	switch {
+	case gone && (!recorded || len(tool.RemoveSteps) == 0):
+		return ErrNotInstalled
+	case len(tool.RemoveSteps) == 0:
+		what := "what its install script put on your system"
+		if len(left) > 0 {
+			what = strings.Join(left, ", ") + " and anything else its install script made"
+		}
+		return fmt.Errorf("the catalog doesn't say how to remove it; delete it by hand: %s", what)
+	}
+	if err := runSteps(tool.Name, tool.RemoveSteps, "removal"); err != nil {
+		if gone { // the steps may well trip over what isn't there
+			return ErrNotInstalled
+		}
+		return err
+	}
+	for _, f := range left {
+		if _, err := os.Lstat(f); err == nil {
+			return fmt.Errorf("its remove steps finished, but %s is still there", f)
+		}
+	}
+	return nil
 }
 
 func removePipx(venv string) error {

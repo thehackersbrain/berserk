@@ -273,7 +273,7 @@ func TestBackendFailuresWithoutACommand(t *testing.T) {
 		wantCode(t, s.run(cfg, "install", "own"), 0)
 		r := s.run(cfg, "remove", "own")
 		wantCode(t, r, 1)
-		mustContain(t, r, "remove it manually")
+		mustContain(t, r, "by hand")
 		if !s.recorded("own") {
 			t.Error("forgotten although it's still there")
 		}
