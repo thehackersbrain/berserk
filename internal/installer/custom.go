@@ -3,23 +3,67 @@ package installer
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
 
-// CustomInstall runs the tool's install steps through the system shell.
+// CustomInstall runs the tool's install steps in one bash, so variables, `cd`
+// and functions carry over from step to step.
 func CustomInstall(tool registry.Tool) error {
-	for i, step := range tool.Steps {
-		fmt.Fprintf(os.Stderr, "\n[custom step %d/%d] %s\n", i+1, len(tool.Steps), step)
-		if sudoLikely(step) {
-			fmt.Fprintf(os.Stderr, "[sudo] this step may prompt for your sudo password\n")
-		}
-		if err := runCmd("sh", "-c", step); err != nil {
-			return err
-		}
+	// The shell notes here which step it's at. An exit code alone can't tell
+	// a finished install from an `exit 0` halfway. It's a file, not a pipe: a
+	// step may leave a program running, which would hold a pipe open.
+	f, err := os.CreateTemp("", "berserk-steps-*")
+	if err != nil {
+		return err
+	}
+	f.Close()                 //nolint:errcheck
+	defer os.Remove(f.Name()) //nolint:errcheck
+
+	// The name after the script is what bash calls itself in its own errors.
+	cmd := exec.Command("bash", "-c", stepScript(tool.Steps, f.Name()), tool.Name)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	runErr := cmd.Run()
+
+	note, _ := os.ReadFile(f.Name())
+	step, _ := strconv.Atoi(strings.TrimSpace(string(note)))
+	switch {
+	case step == 0 && runErr != nil:
+		return fmt.Errorf("running the install steps: %w", runErr)
+	case runErr != nil:
+		return fmt.Errorf("step %d of %d failed: %w", step, len(tool.Steps), runErr)
+	case step != len(tool.Steps):
+		return fmt.Errorf("step %d of %d ended the install early", step, len(tool.Steps))
 	}
 	return nil
+}
+
+// stepScript joins steps into one bash script that writes the number of each
+// step to progress before running it, and stops at the first that fails.
+func stepScript(steps []string, progress string) string {
+	var b strings.Builder
+	for i, step := range steps {
+		header := fmt.Sprintf("\n[custom step %d/%d] %s\n", i+1, len(steps), step)
+		if sudoLikely(step) {
+			header += "[sudo] this step may prompt for your sudo password\n"
+		}
+		fmt.Fprintf(&b, "printf %%s %s >&2\n", shellQuote(header))
+		fmt.Fprintf(&b, "echo %d >%s\n", i+1, shellQuote(progress))
+		// eval keeps a syntax error or an open quote inside its own step.
+		fmt.Fprintf(&b, "eval %s\n", shellQuote(step))
+		b.WriteString("case $? in 0) ;; *) exit ;; esac\n")
+	}
+	return b.String()
+}
+
+// shellQuote makes s one word that the shell takes literally.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // sudoLikely returns true when a shell step is likely to trigger a sudo

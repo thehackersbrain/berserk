@@ -112,7 +112,7 @@ func (s *fakeOS) env() []string {
 		"HTTP_PROXY=" + noNetwork, "HTTPS_PROXY=" + noNetwork,
 		"http_proxy=" + noNetwork, "https_proxy=" + noNetwork,
 		"NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1", // Go skips the proxy there by itself, curl doesn't
-		"GORACE=atexit_sleep_ms=0", // or every run takes a second longer with -race
+		"GORACE=" + os.Getenv("GORACE"),
 		"NO_COLOR=1",
 		"TERM=dumb",
 	}, s.vars...)

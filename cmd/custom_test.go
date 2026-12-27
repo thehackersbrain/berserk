@@ -37,8 +37,8 @@ func TestCustomSteps(t *testing.T) {
 			want:  map[string]string{"a/b": "x\n", "a/c": "1\n"},
 		},
 		"cd inside one step": {
-			steps: []string{"mkdir -p src && cd src && echo built > out", "echo back > here"},
-			want:  map[string]string{"src/out": "built\n", "here": "back\n"},
+			steps: []string{"mkdir -p src && cd src && echo built > out"},
+			want:  map[string]string{"src/out": "built\n"},
 		},
 		"multi-line step with a heredoc": {
 			steps: []string{"mkdir -p bin\ncat > bin/own <<'END'\n#!/bin/sh\necho \"it's own\"\nEND\nchmod +x bin/own\n", "bin/own > out"},
@@ -75,6 +75,30 @@ func TestCustomSteps(t *testing.T) {
 		"heredocs with and without variables": {
 			steps: []string{"n=5\ncat > a <<END\nn is $n\nEND\ncat > b <<'END'\nn is $n\nEND\n"},
 			want:  map[string]string{"a": "n is 5\n", "b": "n is $n\n"},
+		},
+		"variables carry over to later steps": {
+			steps: []string{"dir=src", `mkdir "$dir"`, `echo "$dir" > "$dir/out"`},
+			want:  map[string]string{"src/out": "src\n"},
+		},
+		"so do cd and functions": {
+			steps: []string{"mkdir src && cd src", `say() { echo "said $1"; }`, "say hi > out"},
+			want:  map[string]string{"src/out": "said hi\n"},
+		},
+		"it's bash": {
+			steps: []string{"a=(one two)", `[[ ${a[1]} == t* ]] && cat <(echo "${a[1]}") > out`},
+			want:  map[string]string{"out": "two\n"},
+		},
+		"a trap runs after the last step": { // as en-croissant's does
+			steps: []string{"set -eu\ncd \"$(mktemp -d)\"\ntrap 'echo cleaned >> ~/out; rm -rf \"$(pwd)\"' EXIT", "pwd > ~/dir; echo built > ~/out"},
+			want:  map[string]string{"out": "built\ncleaned\n"},
+		},
+		"exit 0 at the very end": {
+			steps: []string{"echo one > out", "if test -e out; then exit 0; fi; false"},
+			want:  map[string]string{"out": "one\n"},
+		},
+		"a comment as a step": {
+			steps: []string{"# get ready", "echo x > out # done"},
+			want:  map[string]string{"out": "x\n"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) { tc.check(t) })
@@ -125,13 +149,15 @@ func TestCustomStepFailureStopsTheInstall(t *testing.T) {
 		"failed download":    "curl -fsSL " + github.url + "/gone.sh -o install.sh",
 		"no network":         "curl -fsSL https://example.org/install.sh -o install.sh",
 		"&& chain":           "false && echo never",
+		"early exit 0":       "exit 0",
+		"unclosed quote":     "echo 'oops",
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newFakeOS(t)
 			r := s.run(customCatalog(t, "echo before > first", step, "echo after > last"), "install", "own")
 			wantCode(t, r, 1)
-			mustContain(t, r, "1 tool(s) failed to install")
-			mustNotContain(t, r, "own installed")
+			mustContain(t, r, "own: step 2 of 3 ", "1 tool(s) failed to install")
+			mustNotContain(t, r, "own installed", "[custom step 3/3]")
 			if !s.exists("home/first") || s.exists("home/last") {
 				t.Errorf("it should run up to the failing step and no further\n%s", r.out())
 			}
@@ -144,9 +170,10 @@ func TestCustomStepFailureStopsTheInstall(t *testing.T) {
 
 func TestCustomStepsAreShown(t *testing.T) {
 	s := newFakeOS(t)
-	r := s.run(customCatalog(t, "echo hello", "echo world"), "install", "own")
+	r := s.run(customCatalog(t, `echo "it's one" >&2`, "echo two >&2"), "install", "own")
 	wantCode(t, r, 0)
-	mustContain(t, r, "[custom step 1/2] echo hello", "[custom step 2/2] echo world")
+	// Each header comes right before what its step prints.
+	mustContain(t, r, "\n[custom step 1/2] echo \"it's one\" >&2\nit's one\n\n[custom step 2/2] echo two >&2\ntwo\n")
 	if strings.Contains(r.out(), "may prompt for your sudo password") {
 		t.Error("announced sudo for steps that don't use it")
 	}

@@ -31,6 +31,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// Or every run of a berserk built with -race takes a second longer.
+	if err := os.Setenv("GORACE", "atexit_sleep_ms=0"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	optDir = filepath.Join(dir, "opt")
 	stopGitHub := github.start()
 	bkBin = filepath.Join(dir, "berserk")
