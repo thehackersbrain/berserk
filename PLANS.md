@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done, 0.7.0rc1 ready to package from `4e26404` after 0.6.0; phase 3 done, 0.8.0rc1 ready to package after 0.7.0; phase 4 on `testing` in `berserk-repo`, except bulk-extractor, prowler and pwncat (open questions 1 and 2)**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done, 0.7.0rc1 ready to package from `4e26404` after 0.6.0; phase 3 done, 0.8.0rc1 ready to package after 0.7.0; phase 4 done on `testing` in `berserk-repo`**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -181,14 +181,14 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - [x] **sqlmap**: no Python packaging, so pipx can't install it. Use `git` with `entry_scripts: [sqlmap.py]`, which runs upstream's HEAD.
 - [x] **linux-exploit-suggester**: a shell script whose latest release has no files to download, and the repo moved to `The-Z-Labs/linux-exploit-suggester`. Use `custom` steps that fetch the script from the `master` branch, with `repo`, `branch: master` and `remove_steps`. Its one release never changes, so following releases would never update it.
 - [x] **binwalk**: rewritten in Rust, with no prebuilt binary. Use `cargo`.
-- [ ] **bulk-extractor**: `bulk_extractor` isn't in the repos, and blackarch's `bulk-extractor` is an old build. Upstream's 2.2.0 comes as source or a `.snap`, so it's part of open question 1.
+- [x] **bulk-extractor**: `bulk_extractor` isn't in the repos, and blackarch's `bulk-extractor` is an old build. Upstream's 2.2.0 comes as source or a `.snap`, so it's part of open question 1.
 - [x] **sliver**: its `curl` lacks `-f`, so an error page would be piped into `bash`.
 - [x] **bloodhound**: its custom steps only unpack a release binary, so it can be a plain `binary` entry with `bins: [bloodhound-cli]`.
 - [x] **Custom tools**: add `repo` so they update (adaptix, which has version tags but no releases, caido-cli, caido-desktop, en-croissant, pe-bear, sliver). claude and opencode install through their own scripts; leave them listed.
 - [x] Add `package`, `bins`, `remove_steps` and `root: true` where they're needed. `root` candidates: responder, mitm6, wifite, and naabu for its source build.
 - [x] **pacman tools**: replace the `system` entries that are only a name, description and tags with `packages:` lists. Keep an entry where it adds something: an alias (radare2 / `r2`, proxychains-ng / `proxychains4`) or a friendlier name (exiftool / `perl-image-exiftool`).
 - [x] **Docs**: `tools.yaml.example` explains the new fields and what we accept in a PR (needs upstream's latest, passes `check-catalog`).
-- [ ] `check-catalog` passes for every entry, and every listed package exists in pacman's repos.
+- [x] `check-catalog` passes for every entry, and every listed package exists in pacman's repos.
 
 ## Order and publishing
 
@@ -213,9 +213,10 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 
 ## Open questions
 
-1. **Which tools that are behind in pacman do we compile?** hydra (9.7, upstream 9.9), hcxtools and hcxdumptool (8.0.0, 8.1.1), yara (4.5.8, 4.6.0), radare2 (6.2.2, 6.2.6) and bulk-extractor (an old build, 2.2.0). The first four release only source code for Linux. radare2 also has an amd64 `.deb` and bulk-extractor a `.snap`, which might run on Arch if unpacked (untested). Suggestion: compile hcxtools and hcxdumptool with `custom` steps into `/usr/local`, keep both on the same version, and leave the rest on pacman. With `repo` set they update themselves (item 13). john and steghide still need comparing.
+None. Answered on 2026-12-27:
 
-2. **Tools that don't work with Arch's Python 3.14.** prowler: PyPI's newest needs an older one, so pipx installs 3.11.3, which crashes at startup. pwncat: crashes at startup too, and has had no release since 2022. pipx can download the Python itself with `--fetch-python=missing`, so berserk could pass that whenever an entry has `python_version`. pwncat also needs `setuptools<81` in its venv (`pip_deps`, which today only works for `git` tools). Suggestion: do both in 0.8.0, or drop pwncat and do only the first.
+1. **Which tools that are behind in pacman do we compile?** hcxtools, hcxdumptool and bulk-extractor. yara and radare2 stay on pacman. hydra is at upstream's 9.9 there by now.
+2. **Tools that don't work with Arch's Python 3.14** (prowler, pwncat): `python_version` makes pipx download another Python, and `pip_deps` works for pipx tools too. Both are part of 0.8.0.
 
 ## Progress notes
 
@@ -271,10 +272,14 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - Phase 3 "Done when" ran for real with 0.8.0rc1: waybackurls went from go to its release, to `--source` and back, with one copy each time and `sudo` finding it throughout; `sudo responder --version` ran without a path, installed with pipx and also as a git tool; and a profile with `packages: [nmap, masscan]` installed both with one pacman call. Everything was removed again. It also showed that a git tool that ran with sudo couldn't be removed, because root owns its Python caches. That's fixed.
 - responder for phase 4: the current entry (pipx, `lgandx/Responder`) only needs `bins: [responder]` and `root: true`. With those, `sudo responder` ran for real.
 - pipx tools that run with sudo can leave root's caches in their venv too. pipx compiles most files when it installs, so this wasn't seen, but `pipx uninstall` would fail on one.
-- Phase 4 ran every entry of the catalog that isn't from pacman, not only the changed ones, and started its commands. Being installed says little: these installed fine and crashed at startup. evil-winrm and wpscan (Arch has Ruby's standard library in separate packages: `ruby-stdlib`), krbrelayx's addspn and dnstool (`ldap3-ad-auth`), routersploit (missing Python packages; now a `git` tool, so its command is `rsf`), prowler and pwncat (open question 2). `check-catalog` can't see this, because it installs nothing.
+- Phase 4 ran every entry of the catalog that isn't from pacman, not only the changed ones, and started its commands. Being installed says little: these installed fine and crashed at startup. evil-winrm and wpscan (Arch has Ruby's standard library in separate packages: `ruby-stdlib`), krbrelayx's addspn and dnstool (`ldap3-ad-auth`), routersploit (missing Python packages; now a `git` tool, so its command is `rsf`), prowler and pwncat (Python 3.14). `check-catalog` can't see this, because it installs nothing.
 - donut wasn't in the plan: pipx refuses a Python package without a command. It's compiled with upstream's Makefile now.
 - adaptix: `mingw-w64` is a pacman group, so pacman asked which members to install. It's `mingw-w64-gcc` now. Its old steps deleted `/opt/adaptixc2` first, and with `repo` they would have run at every new version and taken the user's profile, certificate and data along. An update now builds in `/var/tmp` and keeps those.
 - `/tmp` is in memory on Arch, so big builds belong in `/var/tmp`.
 - en-croissant's icon was missing because the one it unpacked is a link to a file it didn't unpack.
 - pebear is the only entry whose steps still use GitHub's API, which allows 60 requests an hour without a token: its file name has the Qt version in it.
 - Checked for real with 0.8.0rc1: all `source:` blocks compile and run; adaptix was updated over an edited profile and its server started; and bloodhound, caido-cli, routersploit, name-that-hash and mitm6, installed with the old catalog, moved to the new one with one `berserk update --tools`.
+- `pipx install --force` ignores `--python` and exits 0, so berserk moves the venv out of the way to change a tool's Python, and puts it back if the install fails. pipx's metadata has the Python of each venv, so nothing new is recorded in the state. A changed `pip_deps` alone isn't noticed until the tool is installed again.
+- Sources compared on 2026-12-27, for every `binary` entry: no release is older than what `go install` or crates.io gives. tlsx is the exception, and stays on `go`. Most repos have commits after their release, which `--source` gets. berserk notices a new release by its tag, so files that upstream replaces under the same tag aren't noticed.
+- bulk-extractor: upstream's `.snap` runs on Arch when unpacked, but was built without E01 support. Compiled, it links to `re2` and `abseil-cpp`, which get a new library version in Arch about every three months, so the entry installs copies of both next to it.
+- Other compiled tools link to Arch's libraries too (hcxtools to OpenSSL and curl). Those rarely change version, but when they do, the tool stops working until it's installed again: `berserk update` doesn't look for that.
