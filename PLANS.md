@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **not started**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phase 0 in progress**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -77,7 +77,7 @@ All optional. Older berserk versions ignore unknown **fields**, but an unknown *
 
 No release of its own; done in the same session as phase 1. Coverage today is 11% in `internal/installer`, with every backend's install, update and remove at 0%, and 0% in `internal/conflict`. The end-to-end tests only install with `--dry-run`.
 
-- [ ] **CI on `testing`.** `test.yml` only runs on `main` and pull requests. Add the `testing` branch.
+- [x] **CI on `testing`.** `test.yml` only runs on `main` and pull requests. Add the `testing` branch.
 - [ ] **Fake system.** Extend the harness in `cmd/cli_test.go` with fake `sudo`, `npm`, `pipx`, `cargo`, `go`, `gem`, `git`, `pacman` and `paru`. Each logs its arguments and can be told to fail, or to copy npm 12's "scripts skipped, exit 0". `PATH` holds only the fakes and links to basic shell tools, so a missing fake fails the test instead of reaching the real system.
 - [ ] **Fake GitHub.** A local test server for the binary installer. The API address and `/opt/berserk` become replaceable, following the `aur.RPC` pattern.
 - [ ] **Every backend.** Install, update and remove, each succeeding and failing. Check the commands run, the exit code, the message and the state file.
@@ -205,4 +205,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 
 ## Progress notes
 
-None yet.
+- 2026-12-27, before any code change: the packaged 0.5.0 installed `gemini-cli` (0.74.1) and `codex` (0.180.0) into `/usr/lib/node_modules` on the VM. npm 12.2.3 blocked the install scripts of `@github/keytar` and `node-pty`, and berserk still said "gemini-cli installed" and exited 0. `gemini --version` works even so, so starting isn't proof that the scripts ran: check for `node-pty`'s `build/` folder. Both are left installed to test the move to `~/.local` (item 5).
