@@ -83,6 +83,8 @@ those tools are updated.`,
 			}
 		}
 
+		asChosen(reg, st)
+
 		var failed atomic.Int32
 
 		switch {
@@ -162,6 +164,7 @@ those tools are updated.`,
 						printWarn("The tools catalog wasn't updated, carrying on with the one that's there: %v", err)
 					}
 					reg, opts, catalogErr = loadContext()
+					asChosen(reg, st)
 				}
 			}
 			if errors.Is(catalogErr, registry.ErrBerserkTooOld) {
@@ -305,7 +308,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 	if len(moved) > 0 {
 		names := make([]string, len(moved))
 		for i, t := range moved {
-			names[i] = fmt.Sprintf("%s (%s to %s)", t.Name, recordedFor(t, st).Installer, t.Installer)
+			names[i] = fmt.Sprintf("%s (%s to %s)", t.Name, installer.RecordedMethod(recordedFor(t, st)), installer.Method(t))
 			filled[t.Name] = true
 		}
 		printInfo("The catalog installs these another way now: %s", strings.Join(names, ", "))
@@ -339,7 +342,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		{"pipx", func() error { return installer.UpdatePipx(pipxFromGit(reg, st)) }},
 		{"cargo", func() error {
 			return installer.UpdateCargo(slices.DeleteFunc(slices.Clone(reg.Tools), func(t registry.Tool) bool {
-				return t.Installer != "cargo" || !installedByBerserk(t, st) || filled[t.Name]
+				return t.Installer != "cargo" || installer.HasUpstream(t) || !installedByBerserk(t, st) || filled[t.Name]
 			}))
 		}},
 	} {
@@ -407,7 +410,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		go func() {
 			defer wg.Done()
 			for _, t := range reg.Tools {
-				if t.Installer != "go" {
+				if t.Installer != "go" || installer.HasUpstream(t) {
 					continue
 				}
 				if !installedByBerserk(t, st) || filled[t.Name] {
@@ -417,7 +420,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				printProgress("Updating go tool: %s", t.Name)
 				printMu.Unlock()
 				var err error
-				limited(func() { err = refresh(t, installer.Go(t)) })
+				limited(func() { err = refresh(t, installer.Go(t, "")) })
 				if err != nil {
 					failed.Add(1)
 					printMu.Lock()
@@ -459,7 +462,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		go func() {
 			defer wg.Done()
 			for _, t := range reg.Tools {
-				if t.Installer != "git" {
+				if t.Installer != "git" || installer.HasUpstream(t) {
 					continue
 				}
 				if !installedByBerserk(t, st) || filled[t.Name] {
@@ -536,7 +539,8 @@ func pipxFromGit(reg *registry.Registry, st *state.State) (names []string) {
 }
 
 // findUpdates asks upstream which tools have something new: binaries, custom
-// tools with a repo, and Python tools from git.
+// tools with a repo, Python and Rust tools from git, and what the user chose to
+// compile.
 // A tool whose commands were deleted counts too. failed is the number of tools
 // it couldn't find out about.
 func findUpdates(reg *registry.Registry, want func(string) bool, st *state.State) (updates []toolUpdate, failed int32) {
@@ -642,7 +646,7 @@ func withoutDetails(reg *registry.Registry, st *state.State, want func(string) b
 // regardless — an extremely surprising "dry-run".
 func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, all bool, st *state.State) int32 {
 	for _, t := range toMove(reg, st, want) {
-		fmt.Printf("[dry-run] would move %s from %s to %s\n", t.Name, recordedFor(t, st).Installer, t.Installer)
+		fmt.Printf("[dry-run] would move %s from %s to %s\n", t.Name, installer.RecordedMethod(recordedFor(t, st)), installer.Method(t))
 	}
 	for _, t := range withoutDetails(reg, st, want) {
 		fmt.Printf("[dry-run] would update %s on its own, once, to record exactly what's installed\n", t.Name)
@@ -662,7 +666,7 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, all
 	}
 	if want("go") {
 		for _, t := range reg.Tools {
-			if t.Installer != "go" {
+			if t.Installer != "go" || installer.HasUpstream(t) {
 				continue
 			}
 			if !installedByBerserk(t, st) {
@@ -684,7 +688,7 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, all
 	}
 	if want("git") {
 		for _, t := range reg.Tools {
-			if t.Installer != "git" {
+			if t.Installer != "git" || installer.HasUpstream(t) {
 				continue
 			}
 			if !installedByBerserk(t, st) {

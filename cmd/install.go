@@ -21,6 +21,7 @@ var (
 	installAll        bool
 	installDryRun     bool
 	installNoAUR      bool
+	installSource     bool
 )
 
 // installItem wraps a tool with provenance: registry hits flow through
@@ -94,6 +95,11 @@ first, even with --yes.`,
 			}
 			items = toItems(reg.ToolsForCategories(cats))
 		case len(args) > 0:
+			if installSource {
+				if err := canCompile(args, reg); err != nil {
+					return err
+				}
+			}
 			items, err = resolveInstallArgs(args, reg, installNoAUR)
 			if err != nil {
 				return err
@@ -107,6 +113,10 @@ first, even with --yes.`,
 			}
 		default:
 			return usageErrorf("no tools specified — pass tool names, --profile, --category, or --all")
+		}
+
+		if installSource {
+			items = fromSource(items)
 		}
 
 		// Real installs need the state to record successes. A dry run only
@@ -194,6 +204,50 @@ func resolveInstallArgs(args []string, reg *registry.Registry, noAUR bool) ([]in
 		return nil, fmt.Errorf("not in the berserk catalog, pacman's repos or the AUR: %s", strings.Join(unknown, ", "))
 	}
 	return items, nil
+}
+
+// canCompile fails for names that --source can't do anything for.
+func canCompile(names []string, reg *registry.Registry) error {
+	var unknown, releases []string
+	for _, name := range names {
+		t, ok := reg.FindTool(name)
+		switch {
+		case !ok:
+			unknown = append(unknown, name)
+		case t.Source == nil && !t.AlwaysCompiled():
+			releases = append(releases, name)
+		}
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("--source is only for tools in the catalog, which doesn't have: %s", strings.Join(unknown, ", "))
+	}
+	if len(releases) > 0 {
+		return fmt.Errorf("the catalog doesn't say how to compile: %s\n\tto install without that, leave out --source", strings.Join(releases, ", "))
+	}
+	return nil
+}
+
+// fromSource picks the way that compiles a tool, for those that have one.
+func fromSource(items []installItem) []installItem {
+	var always, releases []string
+	items = slices.Clone(items)
+	for i, it := range items {
+		switch {
+		case it.tool.Source != nil:
+			items[i].tool = it.tool.FromSource()
+		case it.tool.AlwaysCompiled():
+			always = append(always, it.tool.Name)
+		default:
+			releases = append(releases, it.tool.Name)
+		}
+	}
+	if len(always) > 0 {
+		printInfo("These come from upstream's code anyway: %s", strings.Join(always, ", "))
+	}
+	if len(releases) > 0 {
+		printInfo("The catalog doesn't say how to compile these, so they're installed from releases or packages: %s", strings.Join(releases, ", "))
+	}
+	return items
 }
 
 // confirmAURItems asks about each AUR item and drops the declined ones.
@@ -306,7 +360,7 @@ func installOne(it installItem, opts installer.Options, st *state.State, snap co
 		} else if it.fallback {
 			printInfo("Installing %s (pacman)...", t.Name)
 		} else {
-			printInfo("Installing %s (%s)...", t.Name, t.Installer)
+			printInfo("Installing %s (%s)...", t.Name, installer.Method(t))
 		}
 		printMu.Unlock()
 	}
@@ -381,6 +435,7 @@ func init() {
 	installCmd.Flags().BoolVar(&installNoAUR, "no-aur", false, "don't look in the AUR for names that aren't in the catalog or pacman's repos")
 	installCmd.Flags().StringVarP(&installProfile, "profile", "p", "", "install all tools in a profile")
 	installCmd.Flags().StringSliceVarP(&installCategories, "category", "c", nil, "install all tools in one or more categories")
+	installCmd.Flags().BoolVar(&installSource, "source", false, "compile upstream's newest commit instead of downloading a release, for tools whose catalog entry says how")
 	installCmd.Flags().BoolVar(&installAll, "all", false, "install all tools")
 	installCmd.Flags().BoolVar(&installDryRun, "dry-run", false, "show what would be installed without doing it")
 	installCmd.MarkFlagsMutuallyExclusive("all", "profile", "category")

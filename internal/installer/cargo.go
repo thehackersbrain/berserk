@@ -20,18 +20,27 @@ func cargoCrate(tool registry.Tool) string {
 	return crate
 }
 
-func Cargo(tool registry.Tool) error {
-	return runCmd("cargo", "install", cargoSpec(tool))
+// cargoFrom is what to install: a crate from crates.io or, for a tool with a
+// repo, from one of its commits.
+func cargoFrom(tool registry.Tool, commit string) []string {
+	if commit == "" {
+		return []string{cargoSpec(tool)}
+	}
+	return []string{"--git", gitCloneURL(tool), "--rev", commit, cargoCrate(tool)}
+}
+
+func Cargo(tool registry.Tool, commit string) error {
+	return runCmd("cargo", append([]string{"install"}, cargoFrom(tool, commit)...)...)
 }
 
 // CargoReinstall forces cargo to rebuild an already-installed crate. Plain
 // `cargo install` is a no-op when the crate is already present, so without
 // --force `berserk update <cargo-tool>` would never actually upgrade.
-func CargoReinstall(tool registry.Tool) error {
-	return runCmd("cargo", "install", "--force", cargoSpec(tool))
+func CargoReinstall(tool registry.Tool, commit string) error {
+	return runCmd("cargo", append([]string{"install", "--force"}, cargoFrom(tool, commit)...)...)
 }
 
-// UpdateCargo updates everything cargo installed. That takes cargo-update;
+// UpdateCargo updates everything cargo installed from crates.io. That takes cargo-update;
 // without it, only the given tools: `cargo install` builds a crate again when
 // there's a newer version.
 func UpdateCargo(tools []registry.Tool) error {
@@ -40,7 +49,7 @@ func UpdateCargo(tools []registry.Tool) error {
 	}
 	var errs []error
 	for _, t := range tools {
-		errs = append(errs, Cargo(t))
+		errs = append(errs, Cargo(t, ""))
 	}
 	return errors.Join(errs...)
 }

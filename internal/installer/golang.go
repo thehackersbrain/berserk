@@ -21,9 +21,16 @@ func goBuildPkg(tool registry.Tool) string {
 	return pkg
 }
 
-func Go(tool registry.Tool) error {
+// Go builds a tool. With a commit, that's what it builds: go looks up branches
+// such as @master through its proxy, which can be behind.
+func Go(tool registry.Tool, commit string) error {
 	if tool.Package == "" && tool.Repo == "" {
 		return fmt.Errorf("go installer: no repo or package defined for %s", tool.Name)
 	}
-	return runCmd("go", "install", goBuildPkg(tool))
+	pkg := goBuildPkg(tool)
+	if commit != "" {
+		pkg, _, _ = strings.Cut(pkg, "@")
+		pkg += "@" + commit
+	}
+	return runCmd("go", "install", pkg)
 }

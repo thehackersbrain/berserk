@@ -32,6 +32,14 @@ var infoCmd = &cobra.Command{
 			{"Installer", t.Installer},
 			{"Categories", strings.Join(t.Category, ", ")},
 		}
+		fromSource := "no"
+		switch {
+		case t.Source != nil:
+			fromSource = "with --source (" + t.Source.Installer + ")"
+		case t.AlwaysCompiled():
+			fromSource = "always"
+		}
+		rows = append(rows, []string{"From source", fromSource})
 		if len(t.Steps) > 0 {
 			rows = append(rows, []string{"Custom steps", fmt.Sprintf("%d step(s)", len(t.Steps))})
 		}

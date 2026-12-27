@@ -330,23 +330,33 @@ cargo)
     ;;
   "install-update -a")
     [[ -x $(type -P cargo-install-update) ]] || die 101 "error: no such command: \`install-update\`"
-    for p in $(installed cargo); do upgrade cargo "$p" "$bin"; done
+    for p in $(installed cargo); do
+      read -r source _ <"$FAKE/db/cargo/$p"
+      [[ $source == *://* ]] || upgrade cargo "$p" "$bin" # not without --git
+    done
     ;;
   "install --force "* | "install "*)
     p=${*: -1}
-    (($# == 2)) || [[ $# == 3 && $2 == --force ]] || unexpected "unknown option"
-    [[ $p != -* ]] || unexpected "unknown option"
-    lookup "$p" "$p"
+    source=$p
+    args=("${@:2}")
+    [[ ${args[0]} != --force ]] || args=("${args[@]:1}")
+    if [[ ${#args[@]} == 5 && ${args[0]} == --git && ${args[2]} == --rev ]]; then
+      source=${args[1]}
+    elif [[ ${#args[@]} != 1 || $p == -* ]]; then
+      unexpected "unknown option"
+    fi
+    lookup "$source" "$p"
+    [[ $source == "$p" || ${args[3]} == "$(commit "$version")" ]] || die 101 "error: revision ${args[3]} not found"
     [[ $p != cargo-update ]] || bins=(cargo-install-update)
     if [[ $2 != --force && -e $FAKE/db/cargo/$pkg ]]; then
-      read -r _ have _ <"$FAKE/db/cargo/$pkg"
-      if [[ $have == "$version" ]]; then
+      read -r from have _ <"$FAKE/db/cargo/$pkg"
+      if [[ "$from $have" == "$source $version" ]]; then
         echo "Ignored package \`$pkg v$have\` is already installed, use --force to override"
         exit 0
       fi
     fi
     put_bins "$bin"
-    record cargo "$p"
+    record cargo "$source"
     ;;
   "uninstall "*)
     [[ -e $FAKE/db/cargo/$2 ]] || die 101 "error: package ID specification \`$2\` did not match any packages"

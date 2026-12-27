@@ -58,6 +58,14 @@ type Tool struct {
 	// directory: its Bins get links in /usr/local/bin.
 	Root bool `yaml:"root"`
 
+	// Source is a second way to install the tool, by compiling upstream's
+	// newest commit: `berserk install --source`. See FromSource.
+	Source *Tool `yaml:"source"`
+
+	// Not from the catalog: FromSource sets these on what it returns.
+	Compiled bool  `yaml:"-"`
+	Entry    *Tool `yaml:"-"` // the tool's own entry
+
 	// Depends names native system packages required to install this tool
 	// (build prereqs for cargo/pipx tools, runtime libs for binary tools).
 	// Only the "arch" key (pacman) is used; older catalogs may also carry
@@ -256,6 +264,41 @@ func LoadDir(dir string) (*Registry, error) {
 
 // Validate checks structural integrity across the merged registry. Errors
 // accumulate so the user sees every problem at once instead of fix-and-rerun.
+// installerProblems checks the fields that the tool's installer needs.
+func (t Tool) installerProblems(ctx string) (errs []string) {
+	switch t.Installer {
+	case "":
+		errs = append(errs, fmt.Sprintf("%s: missing required field 'installer'", ctx))
+	case "pipx", "go":
+		if t.Repo == "" && t.Package == "" {
+			errs = append(errs, fmt.Sprintf("%s: %s installer needs 'repo' or 'package'", ctx, t.Installer))
+		}
+	case "binary":
+		if t.Repo == "" {
+			errs = append(errs, fmt.Sprintf("%s: binary installer needs 'repo'", ctx))
+		}
+	case "git":
+		if t.Repo == "" {
+			errs = append(errs, fmt.Sprintf("%s: git installer needs 'repo'", ctx))
+		}
+		if len(t.EntryScripts) > 0 && t.Runtime == "" {
+			errs = append(errs, fmt.Sprintf("%s: entry_scripts requires 'runtime' to be set", ctx))
+		}
+		if t.Runtime != "" && t.Runtime != "python" {
+			errs = append(errs, fmt.Sprintf("%s: unsupported runtime %q (supported: python)", ctx, t.Runtime))
+		}
+	case "custom":
+		if len(t.Steps) == 0 {
+			errs = append(errs, fmt.Sprintf("%s: custom installer needs a non-empty 'steps' array", ctx))
+		}
+	case "cargo", "gem", "npm", "system":
+		// package/system fields default to t.Name, so always valid
+	default:
+		errs = append(errs, fmt.Sprintf("%s: unknown installer %q", ctx, t.Installer))
+	}
+	return errs
+}
+
 func (r *Registry) Validate() error {
 	var errs []string
 
@@ -321,36 +364,8 @@ func (r *Registry) Validate() error {
 			errs = append(errs, fmt.Sprintf("%s: 'root' needs 'bins', the commands to link", ctx))
 		}
 
-		switch t.Installer {
-		case "":
-			errs = append(errs, fmt.Sprintf("%s: missing required field 'installer'", ctx))
-		case "pipx", "go":
-			if t.Repo == "" && t.Package == "" {
-				errs = append(errs, fmt.Sprintf("%s: %s installer needs 'repo' or 'package'", ctx, t.Installer))
-			}
-		case "binary":
-			if t.Repo == "" {
-				errs = append(errs, fmt.Sprintf("%s: binary installer needs 'repo'", ctx))
-			}
-		case "git":
-			if t.Repo == "" {
-				errs = append(errs, fmt.Sprintf("%s: git installer needs 'repo'", ctx))
-			}
-			if len(t.EntryScripts) > 0 && t.Runtime == "" {
-				errs = append(errs, fmt.Sprintf("%s: entry_scripts requires 'runtime' to be set", ctx))
-			}
-			if t.Runtime != "" && t.Runtime != "python" {
-				errs = append(errs, fmt.Sprintf("%s: unsupported runtime %q (supported: python)", ctx, t.Runtime))
-			}
-		case "custom":
-			if len(t.Steps) == 0 {
-				errs = append(errs, fmt.Sprintf("%s: custom installer needs a non-empty 'steps' array", ctx))
-			}
-		case "cargo", "gem", "npm", "system":
-			// package/system fields default to t.Name, so always valid
-		default:
-			errs = append(errs, fmt.Sprintf("%s: unknown installer %q", ctx, t.Installer))
-		}
+		errs = append(errs, t.installerProblems(ctx)...)
+		errs = append(errs, t.sourceProblems(ctx)...)
 
 		// Tool's profile and category references must be declared. We only
 		// run these checks when the corresponding declaration list is

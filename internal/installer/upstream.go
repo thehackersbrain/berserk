@@ -41,23 +41,35 @@ func (u Upstream) String() string {
 // HasUpstream reports whether Latest can look for a new version of a tool.
 func HasUpstream(tool registry.Tool) bool {
 	switch tool.Installer {
-	case "binary", "custom", "pipx":
+	case "binary", "custom", "pipx", "cargo":
 		return tool.Repo != ""
 	}
-	return false
+	return tool.Compiled
 }
 
 // Latest looks up what an update would bring. For a binary or custom tool
 // that's the latest release. A custom tool uses the newest version tag if there
 // are no releases, or the last commit of `branch` if its entry sets one. pipx
-// installs the last commit of a repo's default branch.
+// and cargo install the last commit of a repo, and so does everything that's
+// compiled because the user chose that.
 func Latest(tool registry.Tool) (Upstream, error) {
 	if tool.Installer == "pipx" {
 		commit, err := LastCommit(gitCloneURL(tool), "HEAD")
 		return Upstream{Commit: commit}, err
 	}
-	if tool.Installer == "custom" && tool.Branch != "" {
-		commit, err := LastCommit(gitCloneURL(tool), "refs/heads/"+tool.Branch)
+	if tool.Compiled || tool.Installer == "cargo" || tool.Installer == "custom" && tool.Branch != "" {
+		url, branch := gitCloneURL(tool), tool.Branch
+		if tool.Installer == "go" {
+			url = tool.GoRepo()
+			if _, version, _ := strings.Cut(tool.Package, "@"); branch == "" && version != "latest" {
+				branch = version
+			}
+		}
+		ref := "HEAD"
+		if branch != "" {
+			ref = "refs/heads/" + branch
+		}
+		commit, err := LastCommit(url, ref)
 		return Upstream{Commit: commit}, err
 	}
 	var tag string

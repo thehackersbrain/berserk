@@ -22,8 +22,8 @@ type Options struct {
 	Recorded state.Entry
 }
 
-// installed says that berserk already installed this tool, and in the same way.
-func (o Options) installed(tool registry.Tool) bool { return SameWay(o.Recorded, tool) }
+// installed says that berserk already installed this tool, with this installer.
+func (o Options) installed(tool registry.Tool) bool { return o.Recorded.Installer == tool.Installer }
 
 // SetVerbose toggles the package-level Verbose flag that runCmd reads.
 // Call once at startup before any Install/Update/Remove invocation —
@@ -38,10 +38,10 @@ func Install(tool registry.Tool, opts Options) (state.Entry, error) {
 			return state.Entry{}, err
 		}
 		if Moving(opts.Recorded, tool) {
-			fmt.Printf("[dry-run] would move %s from %s to %s\n", tool.Name, opts.Recorded.Installer, tool.Installer)
+			fmt.Printf("[dry-run] would move %s from %s to %s\n", tool.Name, RecordedMethod(opts.Recorded), Method(tool))
 			return state.Entry{}, nil
 		}
-		fmt.Printf("[dry-run] would install %s via %s\n", tool.Name, tool.Installer)
+		fmt.Printf("[dry-run] would install %s via %s\n", tool.Name, Method(tool))
 		return state.Entry{}, nil
 	}
 
@@ -51,6 +51,11 @@ func Install(tool registry.Tool, opts Options) (state.Entry, error) {
 	how := install
 	if Moving(opts.Recorded, tool) {
 		how = replace
+		if opts.installed(tool) && tool.Installer != "go" && tool.Installer != "custom" {
+			// The same package from another place. These installers know it by
+			// its name, so there's no old copy that could be removed.
+			how = update
+		}
 	}
 	from, err := how(tool, opts)
 	if err != nil {
@@ -66,9 +71,9 @@ func install(tool registry.Tool, opts Options) (from Upstream, err error) {
 	case "pipx":
 		return from, Pipx(tool, opts.installed(tool))
 	case "cargo":
-		return from, Cargo(tool)
+		return buildLatest(tool, func(commit string) error { return Cargo(tool, commit) })
 	case "go":
-		return from, Go(tool)
+		return buildLatest(tool, func(commit string) error { return Go(tool, commit) })
 	case "gem":
 		return from, Gem(tool)
 	case "npm":
@@ -93,6 +98,17 @@ func install(tool registry.Tool, opts Options) (from Upstream, err error) {
 	}
 }
 
+// buildLatest compiles a tool. For one that follows a repo's commits, that's the
+// newest commit; for others build gets "".
+func buildLatest(tool registry.Tool, build func(commit string) error) (from Upstream, err error) {
+	if HasUpstream(tool) {
+		if from, err = Latest(tool); err != nil {
+			return from, err
+		}
+	}
+	return from, build(from.Commit)
+}
+
 // Update upgrades an already-installed tool. Some installers' Install paths
 // are idempotent on upgrade (go install replaces, binary refetches latest);
 // pipx, cargo, gem, and system need explicit upgrade commands — `pipx install`
@@ -109,7 +125,7 @@ func Update(tool registry.Tool, opts Options) (state.Entry, error) {
 		if err := installDeps(tool, true, opts.AssumeYes); err != nil {
 			return state.Entry{}, err
 		}
-		fmt.Printf("[dry-run] would update %s via %s\n", tool.Name, tool.Installer)
+		fmt.Printf("[dry-run] would update %s via %s\n", tool.Name, Method(tool))
 		return state.Entry{}, nil
 	}
 	// Re-run deps before update so a tool that grew a new dependency in the
@@ -117,6 +133,17 @@ func Update(tool registry.Tool, opts Options) (state.Entry, error) {
 	// is idempotent on already-present packages.
 	if err := installDeps(tool, false, opts.AssumeYes); err != nil {
 		return state.Entry{}, fmt.Errorf("installing deps for %s: %w", tool.Name, err)
+	}
+	if tool.Compiled && !opts.Recorded.Updated.IsZero() {
+		// Compiling takes long, so only for a new commit.
+		latest, err := Latest(tool)
+		if err != nil {
+			return state.Entry{}, err
+		}
+		if latest.Commit == opts.Recorded.Commit && !slices.ContainsFunc(opts.Recorded.Bins, func(b string) bool { return !exists(b) }) {
+			fmt.Fprintf(os.Stderr, "  %s already is upstream's newest commit, %s\n", tool.Name, latest)
+			return opts.Recorded, nil
+		}
 	}
 	from, err := update(tool, opts)
 	if err != nil {
@@ -149,7 +176,7 @@ func update(tool registry.Tool, opts Options) (from Upstream, err error) {
 	case "pipx":
 		return from, PipxReinstall(tool)
 	case "cargo":
-		return from, CargoReinstall(tool)
+		return buildLatest(tool, func(commit string) error { return CargoReinstall(tool, commit) })
 	case "gem":
 		return from, GemUpgrade(tool)
 	case "git":

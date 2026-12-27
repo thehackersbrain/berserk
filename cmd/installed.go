@@ -53,6 +53,17 @@ func recordedFor(t registry.Tool, st *state.State) state.Entry {
 	return e
 }
 
+// asChosen turns the tools that the user chose to compile into that way of
+// installing them, for updates.
+func asChosen(reg *registry.Registry, st *state.State) {
+	if reg == nil {
+		return
+	}
+	for i, t := range reg.Tools {
+		reg.Tools[i] = installer.Wanted(t, recordedFor(t, st))
+	}
+}
+
 // settle makes the tool's links for sudo and records it.
 func settle(t registry.Tool, e state.Entry, st *state.State) error {
 	links, err := installer.LinkForRoot(t, e, recordedFor(t, st))

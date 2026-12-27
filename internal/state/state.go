@@ -22,6 +22,7 @@ import (
 // still be updated and removed after its catalog entry has changed.
 type Entry struct {
 	Installer string   `yaml:"installer"`
+	Source    bool     `yaml:"source,omitempty"`  // compiled, by the user's choice
 	Package   string   `yaml:"package,omitempty"` // the name the installer knows it by
 	Bins      []string `yaml:"bins,omitempty"`    // full paths of its commands
 	Links     []string `yaml:"links,omitempty"`   // berserk's links to them, for sudo

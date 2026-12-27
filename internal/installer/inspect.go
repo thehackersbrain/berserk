@@ -24,7 +24,7 @@ import (
 // The version of a binary or custom tool isn't on disk; Install and Update add
 // it.
 func Inspect(tool registry.Tool, opts Options) (state.Entry, error) {
-	e := state.Entry{Installer: tool.Installer}
+	e := state.Entry{Installer: tool.Installer, Source: tool.Compiled}
 	var bins []string
 	var err error
 	switch tool.Installer {
@@ -83,8 +83,11 @@ func inspected(tool registry.Tool, opts Options, from Upstream) state.Entry {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  %s: couldn't find out which version was installed: %v\n", tool.Name, err)
 	}
-	if from != (Upstream{}) {
-		e.Version, e.Commit = from.Version, from.Commit
+	if from.Version != "" {
+		e.Version = from.Version
+	}
+	if from.Commit != "" {
+		e.Commit = from.Commit
 	}
 	return e
 }

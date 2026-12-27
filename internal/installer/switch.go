@@ -14,7 +14,7 @@ import (
 
 // SameWay reports whether a tool was installed the way it would be now.
 func SameWay(recorded state.Entry, tool registry.Tool) bool {
-	return recorded.Installer == tool.Installer
+	return recorded.Installer == tool.Installer && recorded.Source == tool.Compiled
 }
 
 // Moving reports whether the state has the tool, but installed another way.
@@ -22,9 +22,35 @@ func Moving(recorded state.Entry, tool registry.Tool) bool {
 	return recorded.Installer != "" && !SameWay(recorded, tool)
 }
 
+// Wanted is the tool the way an update has to leave it: compiled if the user
+// chose that, unless its entry can't do it any more.
+func Wanted(tool registry.Tool, recorded state.Entry) registry.Tool {
+	if recorded.Source {
+		return tool.FromSource()
+	}
+	return tool
+}
+
+// Method says how a tool is installed.
+func Method(tool registry.Tool) string { return method(tool.Installer, tool.Compiled) }
+
+// RecordedMethod says how it was installed.
+func RecordedMethod(e state.Entry) string { return method(e.Installer, e.Source) }
+
+func method(installer string, compiled bool) string {
+	if compiled {
+		return installer + ", from source"
+	}
+	return installer
+}
+
 // AsRecorded is the tool the way the state says it was installed, for removing
 // it after its catalog entry has moved on.
 func AsRecorded(tool registry.Tool, recorded state.Entry) registry.Tool {
+	if tool.Entry != nil {
+		tool = *tool.Entry
+	}
+	tool = Wanted(tool, recorded)
 	tool.Installer = recorded.Installer
 	tool.Steps = nil
 	if recorded.Package != "" {
