@@ -1,6 +1,6 @@
 # berserk CLI: reliability plan
 
-Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done, 0.7.0rc1 ready to package from `4e26404` after 0.6.0; phase 3 done, 0.8.0rc1 ready to package after 0.7.0**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+Status: **phases 0 and 1 done on `testing`, 0.6.0rc1 ready to package from `9cb7bb4`; phase 2 done, 0.7.0rc1 ready to package from `4e26404` after 0.6.0; phase 3 done, 0.8.0rc1 ready to package after 0.7.0; phase 4 on `testing` in `berserk-repo`, except bulk-extractor, prowler and pwncat (open questions 1 and 2)**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
 
 ## Goal
 
@@ -175,19 +175,19 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 
 All found by comparing the entries with their upstreams [ran]. Reaches users only after 0.8.0 is in core, all together, with `min_berserk: 0.8.0`.
 
-- [ ] **Stuck on an old major version.** Go puts the major version in the module path, so `@latest` never crosses it: amass gets v4.2.0 from 2023 (upstream is at v5.1.3), dalfox v2.13.2 (v3.3.0), cloudfox v1.17.0 (v2.0.5), and trufflehog a 2022 commit (v3.101.0). All four publish binaries: move them to `binary`.
-- [ ] **Compiled although a prebuilt binary exists.** 21 of the 24 go tools (the four above included) and 3 of the 4 cargo tools (rustscan, feroxbuster, rusthound-ce) publish Linux binaries. Move them to `binary`: same version or newer, with no compiling. Keep today's go or cargo setup as their `source:` block, pointed at the newest commit; dalfox, cloudfox, amass and trufflehog need theirs worked out for the new major version (trufflehog can't use `go install`). hakrawler, peekr and hiddenwave have none and stay. So does tlsx: its newest release is v1.5.0, but `go install` already gets v1.5.4. ligolo-ng needs the right asset: its proxy and agent are separate downloads. Install each changed entry once: archives name the program inside in different ways, and only an install shows that.
-- [ ] **frp**: the pattern matches no release asset. Use `frp_*_linux_amd64.tar.gz` and `bins: [frpc, frps]`.
-- [ ] **sqlmap**: no Python packaging, so pipx can't install it. Use `git` with `entry_scripts: [sqlmap.py]`, which runs upstream's HEAD.
-- [ ] **linux-exploit-suggester**: a shell script whose latest release has no files to download, and the repo moved to `The-Z-Labs/linux-exploit-suggester`. Use `custom` steps that fetch the script from the `master` branch, with `repo`, `branch: master` and `remove_steps`. Its one release never changes, so following releases would never update it.
-- [ ] **binwalk**: rewritten in Rust, with no prebuilt binary. Use `cargo`.
+- [x] **Stuck on an old major version.** Go puts the major version in the module path, so `@latest` never crosses it: amass gets v4.2.0 from 2023 (upstream is at v5.1.3), dalfox v2.13.2 (v3.3.0), cloudfox v1.17.0 (v2.0.5), and trufflehog a 2022 commit (v3.101.0). All four publish binaries: move them to `binary`.
+- [x] **Compiled although a prebuilt binary exists.** 21 of the 24 go tools (the four above included) and 3 of the 4 cargo tools (rustscan, feroxbuster, rusthound-ce) publish Linux binaries. Move them to `binary`: same version or newer, with no compiling. Keep today's go or cargo setup as their `source:` block, pointed at the newest commit; dalfox, cloudfox, amass and trufflehog need theirs worked out for the new major version (trufflehog can't use `go install`). hakrawler, peekr and hiddenwave have none and stay. So does tlsx: its newest release is v1.5.0, but `go install` already gets v1.5.4. ligolo-ng needs the right asset: its proxy and agent are separate downloads. Install each changed entry once: archives name the program inside in different ways, and only an install shows that.
+- [x] **frp**: the pattern matches no release asset. Use `frp_*_linux_amd64.tar.gz` and `bins: [frpc, frps]`.
+- [x] **sqlmap**: no Python packaging, so pipx can't install it. Use `git` with `entry_scripts: [sqlmap.py]`, which runs upstream's HEAD.
+- [x] **linux-exploit-suggester**: a shell script whose latest release has no files to download, and the repo moved to `The-Z-Labs/linux-exploit-suggester`. Use `custom` steps that fetch the script from the `master` branch, with `repo`, `branch: master` and `remove_steps`. Its one release never changes, so following releases would never update it.
+- [x] **binwalk**: rewritten in Rust, with no prebuilt binary. Use `cargo`.
 - [ ] **bulk-extractor**: `bulk_extractor` isn't in the repos, and blackarch's `bulk-extractor` is an old build. Upstream's 2.2.0 comes as source or a `.snap`, so it's part of open question 1.
-- [ ] **sliver**: its `curl` lacks `-f`, so an error page would be piped into `bash`.
-- [ ] **bloodhound**: its custom steps only unpack a release binary, so it can be a plain `binary` entry with `bins: [bloodhound-cli]`.
-- [ ] **Custom tools**: add `repo` so they update (adaptix, which has version tags but no releases, caido-cli, caido-desktop, en-croissant, pe-bear, sliver). claude and opencode install through their own scripts; leave them listed.
-- [ ] Add `package`, `bins`, `remove_steps` and `root: true` where they're needed. `root` candidates: responder, mitm6, wifite, and naabu for its source build.
-- [ ] **pacman tools**: replace the `system` entries that are only a name, description and tags with `packages:` lists. Keep an entry where it adds something: an alias (radare2 / `r2`, proxychains-ng / `proxychains4`) or a friendlier name (exiftool / `perl-image-exiftool`).
-- [ ] **Docs**: `tools.yaml.example` explains the new fields and what we accept in a PR (needs upstream's latest, passes `check-catalog`).
+- [x] **sliver**: its `curl` lacks `-f`, so an error page would be piped into `bash`.
+- [x] **bloodhound**: its custom steps only unpack a release binary, so it can be a plain `binary` entry with `bins: [bloodhound-cli]`.
+- [x] **Custom tools**: add `repo` so they update (adaptix, which has version tags but no releases, caido-cli, caido-desktop, en-croissant, pe-bear, sliver). claude and opencode install through their own scripts; leave them listed.
+- [x] Add `package`, `bins`, `remove_steps` and `root: true` where they're needed. `root` candidates: responder, mitm6, wifite, and naabu for its source build.
+- [x] **pacman tools**: replace the `system` entries that are only a name, description and tags with `packages:` lists. Keep an entry where it adds something: an alias (radare2 / `r2`, proxychains-ng / `proxychains4`) or a friendlier name (exiftool / `perl-image-exiftool`).
+- [x] **Docs**: `tools.yaml.example` explains the new fields and what we accept in a PR (needs upstream's latest, passes `check-catalog`).
 - [ ] `check-catalog` passes for every entry, and every listed package exists in pacman's repos.
 
 ## Order and publishing
@@ -214,6 +214,8 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 ## Open questions
 
 1. **Which tools that are behind in pacman do we compile?** hydra (9.7, upstream 9.9), hcxtools and hcxdumptool (8.0.0, 8.1.1), yara (4.5.8, 4.6.0), radare2 (6.2.2, 6.2.6) and bulk-extractor (an old build, 2.2.0). The first four release only source code for Linux. radare2 also has an amd64 `.deb` and bulk-extractor a `.snap`, which might run on Arch if unpacked (untested). Suggestion: compile hcxtools and hcxdumptool with `custom` steps into `/usr/local`, keep both on the same version, and leave the rest on pacman. With `repo` set they update themselves (item 13). john and steghide still need comparing.
+
+2. **Tools that don't work with Arch's Python 3.14.** prowler: PyPI's newest needs an older one, so pipx installs 3.11.3, which crashes at startup. pwncat: crashes at startup too, and has had no release since 2022. pipx can download the Python itself with `--fetch-python=missing`, so berserk could pass that whenever an entry has `python_version`. pwncat also needs `setuptools<81` in its venv (`pip_deps`, which today only works for `git` tools). Suggestion: do both in 0.8.0, or drop pwncat and do only the first.
 
 ## Progress notes
 
@@ -269,3 +271,10 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - Phase 3 "Done when" ran for real with 0.8.0rc1: waybackurls went from go to its release, to `--source` and back, with one copy each time and `sudo` finding it throughout; `sudo responder --version` ran without a path, installed with pipx and also as a git tool; and a profile with `packages: [nmap, masscan]` installed both with one pacman call. Everything was removed again. It also showed that a git tool that ran with sudo couldn't be removed, because root owns its Python caches. That's fixed.
 - responder for phase 4: the current entry (pipx, `lgandx/Responder`) only needs `bins: [responder]` and `root: true`. With those, `sudo responder` ran for real.
 - pipx tools that run with sudo can leave root's caches in their venv too. pipx compiles most files when it installs, so this wasn't seen, but `pipx uninstall` would fail on one.
+- Phase 4 ran every entry of the catalog that isn't from pacman, not only the changed ones, and started its commands. Being installed says little: these installed fine and crashed at startup. evil-winrm and wpscan (Arch has Ruby's standard library in separate packages: `ruby-stdlib`), krbrelayx's addspn and dnstool (`ldap3-ad-auth`), routersploit (missing Python packages; now a `git` tool, so its command is `rsf`), prowler and pwncat (open question 2). `check-catalog` can't see this, because it installs nothing.
+- donut wasn't in the plan: pipx refuses a Python package without a command. It's compiled with upstream's Makefile now.
+- adaptix: `mingw-w64` is a pacman group, so pacman asked which members to install. It's `mingw-w64-gcc` now. Its old steps deleted `/opt/adaptixc2` first, and with `repo` they would have run at every new version and taken the user's profile, certificate and data along. An update now builds in `/var/tmp` and keeps those.
+- `/tmp` is in memory on Arch, so big builds belong in `/var/tmp`.
+- en-croissant's icon was missing because the one it unpacked is a link to a file it didn't unpack.
+- pebear is the only entry whose steps still use GitHub's API, which allows 60 requests an hour without a token: its file name has the Qt version in it.
+- Checked for real with 0.8.0rc1: all `source:` blocks compile and run; adaptix was updated over an edited profile and its server started; and bloodhound, caido-cli, routersploit, name-that-hash and mitm6, installed with the old catalog, moved to the new one with one `berserk update --tools`.
