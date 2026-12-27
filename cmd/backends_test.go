@@ -87,8 +87,8 @@ func backendCases() map[string]backendCase {
 		"npm": {
 			tool: "ai", yaml: `installer: npm, package: "@o/ai-cli@latest"`, command: "ai-cli",
 			newer:   latest("@o/ai-cli"),
-			install: step{[]string{"sudo npm install -g @o/ai-cli@latest"}, "npm install*"},
-			update:  step{[]string{"sudo npm install -g @o/ai-cli@latest"}, "npm install*"},
+			install: step{[]string{"sudo npm install -g --dangerously-allow-all-scripts @o/ai-cli@latest"}, "npm install*"},
+			update:  step{[]string{"sudo npm install -g --dangerously-allow-all-scripts @o/ai-cli@latest"}, "npm install*"},
 		},
 		"binary": {
 			tool: "scanner", yaml: "installer: binary, repo: o/scanner", command: "scanner",
@@ -284,6 +284,20 @@ func TestBackendFailuresWithoutACommand(t *testing.T) {
 			t.Error("forgotten although it's still there")
 		}
 	})
+}
+
+// npm 12 skips install scripts nobody approved, only warns, and exits 0.
+func TestNpmInstallScriptsRun(t *testing.T) {
+	s, cfg := backendCases()["npm"].begin(t)
+	s.set("npm-scripts", "@o/ai-cli")
+	for _, args := range [][]string{{"install", "ai"}, {"update", "ai"}, {"update", "--backend", "npm"}} {
+		r := s.run(cfg, args...)
+		wantCode(t, r, 0)
+		mustNotContain(t, r, "scripts blocked")
+		if built := "usr/lib/node_modules/@o/ai-cli/built"; !s.exists(built) {
+			t.Errorf("berserk %s: the install script didn't run", strings.Join(args, " "))
+		}
+	}
 }
 
 func TestGitPythonTool(t *testing.T) {

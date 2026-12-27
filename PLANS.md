@@ -91,7 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| npm: skipped install scripts still count as installed | 4 |
 | npm: `remove` always fails: no sudo for `/usr`, and `@latest` in the name | 5 |
 | npm: `update` runs `npm update -g` even without npm tools, pacman's packages included | 5 |
 | every failure prints the usage text | 7 |
@@ -115,7 +114,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 - [x] **1. Shell variables reach the shell** [ran]. `internal/registry/loader.go:110` and `:202` run `os.ExpandEnv` over whole catalog files, so `$dir`, `$$`, `$?` and awk's `$2` are blank before the shell sees them. Expand only `config.yaml` (`:183`), where `$GITHUB_TOKEN` is useful. Catalog steps that use `$USER` or `$HOME` keep working, because the shell expands those itself.
 - [x] **2. Steps share one shell** [ran]. `internal/installer/custom.go` runs each step in its own `sh -c`, so variables and `cd` are lost between steps. Run all of them in one `bash`, printing each step's header as it starts and naming the one that failed. An early `exit 0` in a step must not count as the whole install succeeding.
 - [x] **3. Failed downloads fail the install** [ran]. `curl … | bash` with a dead URL prints "installed". Use `set -eo pipefail`. This also stops a multi-line step at its first failing line, where today only the last command counts.
-- [ ] **4. npm install scripts run** [ran]. Arch ships npm 12, which skips unapproved install scripts and still exits 0. Gemini loses two (`@github/keytar`, `node-pty`); Codex has none. Pass `--dangerously-allow-all-scripts`; with it Gemini builds both and starts.
+- [x] **4. npm install scripts run** [ran]. Arch ships npm 12, which skips unapproved install scripts and still exits 0. Gemini loses two (`@github/keytar`, `node-pty`); Codex has none. Pass `--dangerously-allow-all-scripts`; with it Gemini builds both and starts.
 - [ ] **5. npm leaves pacman's `/usr` alone.** Install with `--prefix ~/.local` and no sudo.
   - Update only the npm tools in berserk's state. `sudo npm update -g` covers pacman-owned packages too (npm, node-gyp, semver, yarn).
   - Existing systems: for each npm tool in the state that's still in `/usr/lib/node_modules`, install the new copy first, then remove the old one with `sudo npm uninstall -g`.
@@ -240,3 +239,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
   - exiftool (13.68, upstream 13.71) and steghide (0.5.1, 0.5.1.1) are behind in pacman's repos too.
   - name-that-hash moved to `bee-san/Name-That-Hash`; the redirect still works.
 - bloodhound, caido-cli, pebear and en-croissant install from the real catalog under `set -eo pipefail`. One limit to know when writing entries: if an install script piped into `bash` exits before curl has sent all of it, curl fails and so does the step. That needs a script bigger than a pipe holds (64 KB); claude's, opencode's and sliver's are 6 to 19 KB.
+- How to see whether gemini's install scripts ran: `node -e 'require("node-pty")'` in its `node_modules` folder fails on the copy 0.5.0 installed ("Cannot find module '../build/Debug/pty.node'") and works on one installed with the flag.
