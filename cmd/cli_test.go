@@ -58,7 +58,11 @@ func buildFor(dir, bin, osRelease string) {
 		"-X " + pkg + "/installer.GitHubAPI=" + github.url,
 		"-X " + pkg + "/installer.GitInstallDir=" + optDir,
 	}, " ")
-	build := exec.Command("go", "build", "-ldflags", ldflags, "-o", bin, "..")
+	args := []string{"build", "-ldflags", ldflags, "-o", bin}
+	if raceEnabled {
+		args = append(args, "-race")
+	}
+	build := exec.Command("go", append(args, "..")...)
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "building berserk:", err)

@@ -32,6 +32,7 @@ type fakeOS struct {
 	t    *testing.T
 	root string // everything below is inside it
 	home string
+	vars []string // more environment variables, as NAME=value
 	// allowUnexpected keeps commands the fakes don't know from failing the
 	// test. Only for testing the fakes themselves.
 	allowUnexpected bool
@@ -101,7 +102,7 @@ func (s *fakeOS) env() []string {
 	}
 	// Nothing listens on port 1, so anything that isn't on localhost fails.
 	const noNetwork = "http://127.0.0.1:1"
-	return []string{
+	return append([]string{
 		"FAKE=" + s.root,
 		"FAKE_OPT=" + optDir,
 		"HOME=" + s.home,
@@ -111,9 +112,10 @@ func (s *fakeOS) env() []string {
 		"HTTP_PROXY=" + noNetwork, "HTTPS_PROXY=" + noNetwork,
 		"http_proxy=" + noNetwork, "https_proxy=" + noNetwork,
 		"NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1", // Go skips the proxy there by itself, curl doesn't
+		"GORACE=atexit_sleep_ms=0", // or every run takes a second longer with -race
 		"NO_COLOR=1",
 		"TERM=dumb",
-	}
+	}, s.vars...)
 }
 
 // run runs berserk on the fake system.
@@ -142,6 +144,9 @@ func (s *fakeOS) exec(bin string, args ...string) result {
 		code = ee.ExitCode()
 	} else if err != nil {
 		s.t.Fatalf("running %s: %v", bin, err)
+	}
+	if strings.Contains(se.String(), "WARNING: DATA RACE") {
+		s.t.Errorf("race in %s:\n%s", strings.Join(args, " "), se.String())
 	}
 	return result{so.String(), se.String(), code, s.home}
 }

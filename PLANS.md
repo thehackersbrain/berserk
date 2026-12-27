@@ -82,7 +82,7 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 - [x] **Fake GitHub.** A local test server for the binary installer. The API address and `/opt/berserk` become replaceable, following the `aur.RPC` pattern.
 - [x] **Every backend.** Install, update and remove, each succeeding and failing. Check the commands run, the exit code, the message and the state file.
 - [x] **Custom steps** through a real `bash`: variables, `cd`, heredocs, `awk '{print $2}'`, and a `curl | bash` whose download fails.
-- [ ] **The rest.** Parallel installs under the race detector, `doctor`'s PATH edits in a temp home, and `conflict`'s parsing.
+- [x] **The rest.** Parallel installs under the race detector, `doctor`'s PATH edits in a temp home, and `conflict`'s parsing.
 - [ ] **`check-catalog`** in `berserk-toolings/berserk-dev-tools`: compares the version each entry would install with the newest one upstream, for every backend and pacman too. It flags entries that are behind, can't be installed, or compile when upstream has a prebuilt binary. It also loads the catalog with berserk itself and runs `bash -n` on custom steps. It learns the new fields as phases 2 and 3 add them. Run by hand before catalog pushes and when reviewing a PR; it can check a single file. It needs the network, so it's not in CI.
 
 ### Known failures
@@ -237,3 +237,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - The fake GitHub is `cmd/github_test.go`. `installer.GitHubAPI` and `installer.GitInstallDir` are linked into the test binary with `-ldflags -X`, so they must stay plain strings, and since every test shares those two, end-to-end tests can't use `t.Parallel`.
 - gem tools aren't on `PATH` after an install: `~/.local/share/gem/ruby/<version>/bin` isn't in Berserk Arch's zshrc, only `doctor` adds it. Item 6 can say so, item 17 adds the other missing folder to the zshrc.
 - For item 2: en-croissant's first step runs `set -eu`, `cd "$(mktemp -d)"` and `trap 'rm -rf "$(pwd)"' EXIT`. In one shared shell that trap only fires after the last step, in whatever folder the shell is in by then, so berserk can't use an EXIT trap of its own to see whether all steps ran, and a later `cd` in such an entry would delete the wrong folder.
+- Under `go test -race` the end-to-end tests build berserk itself with the race detector, so races in its parallel installs fail the test that ran it. The fakes' environment sets `GORACE=atexit_sleep_ms=0`: without it every berserk run takes a second longer.

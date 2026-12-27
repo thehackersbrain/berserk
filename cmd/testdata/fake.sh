@@ -348,6 +348,7 @@ git)
     [[ ! -d $FAKE/upstream/${repo%.git} ]] || cp -R "$FAKE/upstream/${repo%.git}/." "$2/"
   }
   case ${1-} in
+  --version) echo "git version 2.52.0" ;;
   clone)
     shift
     branch=''
@@ -392,7 +393,13 @@ pacman)
     esac
   done
   in_repos() { grep -qxF -- "$1" "$FAKE/repo-packages" 2>/dev/null; }
-  as_root() { need_root 1 "error: you cannot perform this operation unless you are root."; }
+  as_root() {
+    need_root 1 "error: you cannot perform this operation unless you are root."
+    # Two at once don't work.
+    mkdir "$FAKE/db.lck" 2>/dev/null || die 1 "error: failed to init transaction (unable to lock database)"
+    trap 'rmdir "$FAKE/db.lck"' EXIT
+    sleep 0.01
+  }
   case $op in
   -Spdd)
     in_repos "${names[0]##*/}" || die 1 "error: target not found: ${names[0]}"
