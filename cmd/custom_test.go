@@ -1,0 +1,129 @@
+package cmd
+
+// Custom steps run in a real shell, with the fakes on PATH.
+
+import (
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// customCatalog has one custom tool, "own", with these steps.
+func customCatalog(t *testing.T, steps ...string) string {
+	t.Helper()
+	body, err := yaml.Marshal(map[string]any{"tools": []any{
+		map[string]any{"name": "own", "installer": "custom", "steps": steps},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return catalog(t, map[string]*string{"packages/tools.yaml": ptr(string(body))})
+}
+
+type customCase struct {
+	steps []string
+	want  map[string]string // files in the home directory afterwards
+}
+
+func TestCustomSteps(t *testing.T) {
+	for name, tc := range map[string]customCase{
+		"in order": {
+			steps: []string{"echo one > log", "echo two >> log", "echo three >> log"},
+			want:  map[string]string{"log": "one\ntwo\nthree\n"},
+		},
+		"HOME and ~": {
+			steps: []string{"mkdir -p $HOME/a", "echo x > ~/a/b", `echo "$HOME" | wc -l > "${HOME}/a/c"`},
+			want:  map[string]string{"a/b": "x\n", "a/c": "1\n"},
+		},
+		"cd inside one step": {
+			steps: []string{"mkdir -p src && cd src && echo built > out", "echo back > here"},
+			want:  map[string]string{"src/out": "built\n", "here": "back\n"},
+		},
+		"multi-line step with a heredoc": {
+			steps: []string{"mkdir -p bin\ncat > bin/own <<'END'\n#!/bin/sh\necho \"it's own\"\nEND\nchmod +x bin/own\n", "bin/own > out"},
+			want:  map[string]string{"out": "it's own\n"},
+		},
+		"pipes and quotes": {
+			steps: []string{`printf 'b\na\n' | sort | tr '\n' ' ' > out`},
+			want:  map[string]string{"out": "a b "},
+		},
+		"commands with sudo": {
+			steps: []string{"sudo npm install -g helper && helper > out"},
+			want:  map[string]string{"out": "helper 1.0.0 from npm\n"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) { tc.check(t) })
+	}
+}
+
+func (tc customCase) check(t *testing.T) {
+	t.Helper()
+	s := newFakeOS(t)
+	r := s.run(customCatalog(t, tc.steps...), "install", "own")
+	wantCode(t, r, 0)
+	mustContain(t, r, "own installed")
+	if !s.recorded("own") {
+		t.Error("not recorded")
+	}
+	for file, want := range tc.want {
+		if got := s.read("home/" + file); got != want {
+			t.Errorf("%s has %q, want %q\n%s", file, got, want, r.out())
+		}
+	}
+}
+
+func TestCustomStepsFromAScript(t *testing.T) {
+	url := github.url + "/install.sh"
+	for name, step := range map[string]string{
+		"curl | bash":  "curl -fsSL " + url + " | bash",
+		"bash <(curl)": "bash -c 'bash <(curl -fsSL " + url + ")'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newFakeOS(t)
+			github.page("/install.sh", "#!/bin/bash\nx=script\necho \"from the $x\" > ~/out\n")
+			r := s.run(customCatalog(t, step), "install", "own")
+			wantCode(t, r, 0)
+			mustContain(t, r, "may prompt for your sudo password")
+			if got := s.read("home/out"); got != "from the script\n" {
+				t.Errorf("out has %q\n%s", got, r.out())
+			}
+		})
+	}
+}
+
+func TestCustomStepFailureStopsTheInstall(t *testing.T) {
+	for name, step := range map[string]string{
+		"last command fails": "echo x; false",
+		"exit code":          "exit 3",
+		"unknown command":    "nosuchcommand --now",
+		"syntax error":       "if true; then",
+		"failed download":    "curl -fsSL " + github.url + "/gone.sh -o install.sh",
+		"no network":         "curl -fsSL https://example.org/install.sh -o install.sh",
+		"&& chain":           "false && echo never",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newFakeOS(t)
+			r := s.run(customCatalog(t, "echo before > first", step, "echo after > last"), "install", "own")
+			wantCode(t, r, 1)
+			mustContain(t, r, "1 tool(s) failed to install")
+			mustNotContain(t, r, "own installed")
+			if !s.exists("home/first") || s.exists("home/last") {
+				t.Errorf("it should run up to the failing step and no further\n%s", r.out())
+			}
+			if s.recorded("own") {
+				t.Errorf("a failed install was recorded:\n%s", s.state())
+			}
+		})
+	}
+}
+
+func TestCustomStepsAreShown(t *testing.T) {
+	s := newFakeOS(t)
+	r := s.run(customCatalog(t, "echo hello", "echo world"), "install", "own")
+	wantCode(t, r, 0)
+	mustContain(t, r, "[custom step 1/2] echo hello", "[custom step 2/2] echo world")
+	if strings.Contains(r.out(), "may prompt for your sudo password") {
+		t.Error("announced sudo for steps that don't use it")
+	}
+}

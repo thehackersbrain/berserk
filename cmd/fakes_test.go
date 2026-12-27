@@ -22,7 +22,7 @@ var fakeCommands = []string{
 
 // basicTools are what the fakes and custom steps may use for real.
 var basicTools = []string{
-	"awk", "basename", "bash", "cat", "chmod", "chown", "cp", "cut", "dirname",
+	"awk", "basename", "bash", "cat", "chmod", "chown", "cp", "curl", "cut", "dirname",
 	"env", "false", "grep", "head", "id", "install", "ln", "ls", "mkdir",
 	"mktemp", "mv", "readlink", "rm", "rmdir", "sed", "sh", "sleep", "sort",
 	"tail", "tee", "touch", "tr", "true", "uname", "uniq", "wc",
@@ -110,6 +110,7 @@ func (s *fakeOS) env() []string {
 		"PATH=" + strings.Join(path, ":"),
 		"HTTP_PROXY=" + noNetwork, "HTTPS_PROXY=" + noNetwork,
 		"http_proxy=" + noNetwork, "https_proxy=" + noNetwork,
+		"NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1", // Go skips the proxy there by itself, curl doesn't
 		"NO_COLOR=1",
 		"TERM=dumb",
 	}

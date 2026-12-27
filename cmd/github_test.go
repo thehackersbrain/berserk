@@ -29,6 +29,7 @@ type fakeGitHub struct {
 
 	mu       sync.Mutex
 	releases map[string][]asset // latest release by owner/name
+	pages    map[string]string  // other files, by path
 	status   map[string]int     // forced status by path prefix
 	requests []string           // "<path> <Authorization header>"
 }
@@ -45,7 +46,7 @@ func (g *fakeGitHub) start() (stop func()) {
 func (g *fakeGitHub) reset() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.releases, g.status, g.requests = map[string][]asset{}, map[string]int{}, nil
+	g.releases, g.pages, g.status, g.requests = map[string][]asset{}, map[string]string{}, map[string]int{}, nil
 }
 
 // release makes assets the latest release of repo.
@@ -53,6 +54,14 @@ func (g *fakeGitHub) release(repo string, assets ...asset) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.releases[repo] = assets
+}
+
+// page serves body at path, and returns its address.
+func (g *fakeGitHub) page(path, body string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.pages[path] = body
+	return g.url + path
 }
 
 // answer makes every path starting with prefix answer with an HTTP status.
@@ -102,6 +111,10 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if body, ok := g.pages[r.URL.Path]; ok {
+		w.Write([]byte(body)) //nolint:errcheck
+		return
+	}
 	for repo, assets := range g.releases {
 		for _, a := range assets {
 			if r.URL.Path == "/download/"+repo+"/"+a.name {
