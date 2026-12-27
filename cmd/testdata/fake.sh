@@ -12,6 +12,7 @@
 #   unexpected     commands no fake knows. Any line here fails the test
 #   provides       "<source> <package> <command>...", when the names differ
 #   latest         "<source> <version>", what upstream has now (default 1.0.0)
+#   tags           "<git url> <tag>", what `git ls-remote --tags` lists
 #   npm-scripts    npm packages with an install script
 #   repo-packages  what pacman's repos have
 #   aur-updates    what `paru -Qua` lists
@@ -445,6 +446,19 @@ git)
     read -r url _ <"$dir/.git/origin"
     bring "$url" "$dir"
     lookup "$url" "$url" && commit "$version" >"$dir/.git/commit"
+    ;;
+  ls-remote)
+    [[ ${GIT_TERMINAL_PROMPT-} == 0 ]] || unexpected "it would ask for a login when a repo is gone"
+    shift
+    if [[ "${1-} ${2-}" == "--tags --refs" && $# == 3 ]]; then
+      while read -r url tag; do
+        [[ $url != "$3" ]] || printf '%s\trefs/tags/%s\n' "$(commit 0)" "$tag"
+      done < <(cat "$FAKE/tags" 2>/dev/null)
+    elif [[ $# == 2 && $1 != -* ]]; then
+      lookup "$1" "$1" && printf '%s\t%s\n' "$(commit "$version")" "$2"
+    else
+      unexpected "unknown option"
+    fi
     ;;
   rev-parse)
     inside "$dir"

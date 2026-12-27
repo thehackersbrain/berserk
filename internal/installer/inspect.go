@@ -21,7 +21,8 @@ import (
 // its installer knows it by, its commands, and its version or commit. With an
 // error, the entry has what could be found.
 //
-// The version of a binary isn't on disk; Install and Update add it.
+// The version of a binary or custom tool isn't on disk; Install and Update add
+// it.
 func Inspect(tool registry.Tool, opts Options) (state.Entry, error) {
 	e := state.Entry{Installer: tool.Installer}
 	var bins []string
@@ -55,7 +56,7 @@ func Inspect(tool registry.Tool, opts Options) (state.Entry, error) {
 	case "system":
 		e.Package = systemPkg(tool) // pacman knows the rest
 	case "custom":
-		bins = tool.Bins
+		e.Package, bins = tool.Repo, tool.Bins
 	}
 	if err != nil {
 		return e, err
@@ -77,25 +78,29 @@ func Inspect(tool registry.Tool, opts Options) (state.Entry, error) {
 
 // inspected is what Install and Update return. Not being able to tell the
 // details doesn't undo an install that worked.
-func inspected(tool registry.Tool, opts Options, version string) state.Entry {
+func inspected(tool registry.Tool, opts Options, from Upstream) state.Entry {
 	e, err := Inspect(tool, opts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  %s: couldn't find out which version was installed: %v\n", tool.Name, err)
 	}
-	if version != "" {
-		e.Version = version
+	if from != (Upstream{}) {
+		e.Version, e.Commit = from.Version, from.Commit
 	}
 	return e
 }
 
 func output(name string, args ...string) (string, error) {
-	out, err := exec.Command(name, args...).Output()
+	return outputOf(exec.Command(name, args...))
+}
+
+func outputOf(cmd *exec.Cmd) (string, error) {
+	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
 			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(ee.Stderr)))
 		}
-		return "", fmt.Errorf("%s: %w", name, err)
+		return "", fmt.Errorf("%s: %w", cmd.Args[0], err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }

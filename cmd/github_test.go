@@ -30,6 +30,7 @@ type fakeGitHub struct {
 	mu       sync.Mutex
 	releases map[string][]asset // latest release by owner/name
 	tags     map[string]string  // its tag, v1.0.0 unless set
+	bare     map[string]bool    // repos without releases
 	pages    map[string]string  // other files, by path
 	status   map[string]int     // forced status by path prefix
 	requests []string           // "<path> <Authorization header>"
@@ -48,7 +49,7 @@ func (g *fakeGitHub) reset() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.releases, g.pages, g.status, g.requests = map[string][]asset{}, map[string]string{}, map[string]int{}, nil
-	g.tags = map[string]string{}
+	g.tags, g.bare = map[string]string{}, map[string]bool{}
 }
 
 // release makes assets the latest release of repo.
@@ -63,6 +64,20 @@ func (g *fakeGitHub) tag(repo, tag string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.tags[repo] = tag
+}
+
+func (g *fakeGitHub) tagOf(repo string) string {
+	if tag := g.tags[repo]; tag != "" {
+		return tag
+	}
+	return "v1.0.0"
+}
+
+// noReleases makes repo one that exists, without releases.
+func (g *fakeGitHub) noReleases(repo string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.bare[repo] = true
 }
 
 // page serves body at path, and returns its address.
@@ -93,9 +108,25 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.requests = append(g.requests, strings.TrimSpace(r.URL.Path+" "+r.Header.Get("Authorization")))
 	for prefix, status := range g.status {
 		if strings.HasPrefix(r.URL.Path, prefix) {
+			if status == http.StatusForbidden { // what GitHub answers over the limit
+				w.Header().Set("X-RateLimit-Remaining", "0")
+			}
 			http.Error(w, `{"message": "made to fail"}`, status)
 			return
 		}
+	}
+	// The website, as opposed to the API: a redirect to the latest release, or
+	// to the empty list of them.
+	if repo, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/web/"), "/releases/latest"); ok && strings.HasPrefix(r.URL.Path, "/web/") {
+		to := g.url + "/web/" + repo + "/releases"
+		if _, known := g.releases[repo]; known {
+			to += "/tag/" + g.tagOf(repo)
+		} else if !g.bare[repo] {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, to, http.StatusFound)
+		return
 	}
 
 	if repo, ok := strings.CutPrefix(r.URL.Path, "/repos/"); ok {
@@ -114,9 +145,7 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Tag    string `json:"tag_name"`
 			Assets []wire `json:"assets"`
 		}
-		if release.Tag = g.tags[repo]; release.Tag == "" {
-			release.Tag = "v1.0.0"
-		}
+		release.Tag = g.tagOf(repo)
 		for _, a := range assets {
 			release.Assets = append(release.Assets, wire{a.name, g.url + "/download/" + repo + "/" + a.name})
 		}

@@ -3,6 +3,8 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +27,7 @@ var (
 
 var validUpdateBackends = map[string]bool{
 	"pipx": true, "cargo": true, "npm": true, "go": true, "gem": true, "git": true,
+	"binary": true, "custom": true,
 }
 
 var updateCmd = &cobra.Command{
@@ -35,13 +38,14 @@ var updateCmd = &cobra.Command{
   1. show Arch and Berserk Arch news since the last update
   2. sudo pacman -Syu
   3. AUR packages, through paru (always asks, even with --yes)
-  4. tools installed by berserk (pipx, cargo, npm, go, gem, git)
+  4. tools installed by berserk. Custom ones only when their catalog entry says
+     where to look for a new version; the others are listed.
 
 --tools runs only the last step. With tool names, --profile or --backend, only
 those tools are updated.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if updateBackend != "" && !validUpdateBackends[updateBackend] {
-			return usageErrorf("unknown backend %q (expected one of: pipx, cargo, npm, go, gem, git)", updateBackend)
+			return usageErrorf("unknown backend %q (expected one of: pipx, cargo, npm, go, gem, git, binary, custom)", updateBackend)
 		}
 		// --backend only narrows the all-backends sweep; combining it with
 		// explicit tool names or --profile is a category error, not a
@@ -196,19 +200,29 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 	// per backend. We do this first so we don't have to plumb opts.DryRun
 	// through every goroutine below.
 	if opts.DryRun {
-		return dryRunUpdateAllBackends(reg, want, st)
-	}
-
-	if want("npm") { // the only one here that may need root
-		askForSudo(slices.DeleteFunc(slices.Clone(reg.Tools), func(t registry.Tool) bool {
-			return t.Installer != "npm"
-		}), opts, st)
+		return dryRunUpdateAllBackends(reg, want, only == "", st)
 	}
 
 	var (
 		wg     sync.WaitGroup
 		failed atomic.Int32
 	)
+
+	updates, n := findUpdates(reg, want, st)
+	failed.Add(n)
+	outdated := make([]registry.Tool, len(updates))
+	for i, u := range updates {
+		outdated[i] = u.tool
+	}
+
+	// All that may need root, before the backends run at the same time.
+	mayNeedRoot := slices.Clone(outdated)
+	for _, t := range reg.Tools {
+		if t.Installer == "npm" && want("npm") {
+			mayNeedRoot = append(mayNeedRoot, t)
+		}
+	}
+	askForSudo(mayNeedRoot, opts, st)
 
 	// Before anything else touches these tools. For pacman's there's nothing to
 	// find out, so the system isn't updated for them.
@@ -371,15 +385,101 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		}()
 	}
 
-	wg.Wait()
+	if len(outdated) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			failed.Add(updateAll(outdated, opts, reg.Config.Parallel, st))
+		}()
+	}
 
-	n := failed.Load()
+	wg.Wait()
+	mentionSkipped(reg, want, only == "", st)
+
+	n = failed.Load()
 	if n == 0 {
 		printOK("All backends updated")
 	} else {
 		printWarn("Backend updates finished with %d failure(s)", n)
 	}
 	return n
+}
+
+type toolUpdate struct {
+	tool     registry.Tool
+	from, to installer.Upstream
+}
+
+// findUpdates asks upstream which binary and custom tools have a new version.
+// A tool whose commands were deleted counts too. failed is the number of tools
+// it couldn't find out about.
+func findUpdates(reg *registry.Registry, want func(string) bool, st *state.State) (updates []toolUpdate, failed int32) {
+	var (
+		wg sync.WaitGroup
+		mu sync.Mutex
+	)
+	slots := make(chan struct{}, 8)
+	for _, t := range reg.Tools {
+		if !want(t.Installer) || !installer.HasUpstream(t) || !installedByBerserk(t, st) {
+			continue
+		}
+		e, _ := st.Entry(t.Name)
+		if e.Updated.IsZero() {
+			continue // withoutDetails has it
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			latest, err := installer.Latest(t)
+			<-slots
+
+			mu.Lock()
+			defer mu.Unlock()
+			has := installer.Upstream{Version: e.Version, Commit: e.Commit}
+			switch {
+			case err != nil:
+				failed++
+				printMu.Lock()
+				printWarn("%s: %v", t.Name, err)
+				printMu.Unlock()
+			case has != latest || slices.ContainsFunc(e.Bins, missing):
+				updates = append(updates, toolUpdate{t, has, latest})
+			}
+		}()
+	}
+	wg.Wait()
+	slices.SortFunc(updates, func(a, b toolUpdate) int { return strings.Compare(a.tool.Name, b.tool.Name) })
+	return updates, failed
+}
+
+func missing(file string) bool {
+	_, err := os.Lstat(file)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// mentionSkipped names the tools the full update can't do anything about.
+func mentionSkipped(reg *registry.Registry, want func(string) bool, all bool, st *state.State) {
+	var custom, gone []string
+	for name := range st.Names() {
+		t, ok := reg.FindTool(name)
+		switch {
+		case !ok:
+			gone = append(gone, name)
+		case t.Installer == "custom" && want("custom") && installedByBerserk(*t, st) && !installer.HasUpstream(*t):
+			custom = append(custom, t.Name)
+		}
+	}
+	slices.Sort(custom)
+	slices.Sort(gone)
+	if len(custom) > 0 {
+		printInfo("berserk can't tell whether there's a new version of these: %s\n\tto update them anyway, run %s",
+			strings.Join(custom, ", "), pterm.Green("berserk update "+strings.Join(custom, " ")))
+	}
+	if all && len(gone) > 0 {
+		printInfo("Not in the catalog any more: %s\n\tto remove, run %s",
+			strings.Join(gone, ", "), pterm.Green("berserk remove "+strings.Join(gone, " ")))
+	}
 }
 
 // withoutDetails returns the tools that berserk 0.6 or older installed: it
@@ -399,7 +499,7 @@ func withoutDetails(reg *registry.Registry, st *state.State, want func(string) b
 // closes: previously the sweep ignored opts.DryRun entirely and called
 // pipx upgrade-all, cargo install-update -a, npm install -g, etc.
 // regardless — an extremely surprising "dry-run".
-func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, st *state.State) int32 {
+func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, all bool, st *state.State) int32 {
 	for _, t := range withoutDetails(reg, st, want) {
 		fmt.Printf("[dry-run] would update %s on its own, once, to record exactly what's installed\n", t.Name)
 	}
@@ -449,7 +549,12 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, st 
 			fmt.Printf("[dry-run] would run: git pull --ff-only in /opt/berserk/%s\n", t.Name)
 		}
 	}
-	return 0
+	updates, failed := findUpdates(reg, want, st)
+	for _, u := range updates {
+		fmt.Printf("[dry-run] would update %s: %s -> %s\n", u.tool.Name, u.from, u.to)
+	}
+	mentionSkipped(reg, want, all, st)
+	return failed
 }
 
 // updateAll updates each tool on its own, and refreshes what the state has on
@@ -529,7 +634,7 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool, st 
 
 func init() {
 	updateCmd.Flags().StringVarP(&updateProfile, "profile", "p", "", "update all tools in a profile")
-	updateCmd.Flags().StringVarP(&updateBackend, "backend", "b", "", "only update a specific backend (pipx, cargo, npm, go, gem, git)")
+	updateCmd.Flags().StringVarP(&updateBackend, "backend", "b", "", "only update a specific backend (pipx, cargo, npm, go, gem, git, binary, custom)")
 	updateCmd.Flags().BoolVar(&updateTools, "tools", false, "only update tools installed by berserk, not the system")
 	updateCmd.Flags().BoolVar(&updateNoAUR, "no-aur", false, "leave AUR packages out of the full update")
 	updateCmd.Flags().BoolVar(&updateDryRun, "dry-run", false, "show what would be updated without doing it")

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,22 @@ type ghRelease struct {
 type ghAsset struct {
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
+}
+
+// rateLimitHint explains a refused request when it's GitHub's rate limit.
+func rateLimitHint(resp *http.Response, token string) string {
+	if resp.Header.Get("X-RateLimit-Remaining") != "0" {
+		return ""
+	}
+	when := ""
+	if at, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		when = " until " + time.Unix(at, 0).Format("15:04")
+	}
+	if token != "" {
+		return ": the hourly limit of your github_token is used up" + when
+	}
+	return ": it allows 60 requests an hour without a token, and they're used up" + when +
+		". Set github_token in config.yaml, or the GITHUB_TOKEN variable, for more"
 }
 
 // Binary installs a tool from its latest GitHub release, and returns the tag.
@@ -59,7 +76,7 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("GitHub API returned %d for %s", resp.StatusCode, tool.Repo)
+		return "", fmt.Errorf("GitHub API returned %d for %s%s", resp.StatusCode, tool.Repo, rateLimitHint(resp, githubToken))
 	}
 
 	var release ghRelease

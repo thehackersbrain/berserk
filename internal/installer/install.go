@@ -2,6 +2,7 @@ package installer
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 	"github.com/thehackersbrain/berserk/internal/state"
@@ -39,37 +40,44 @@ func Install(tool registry.Tool, opts Options) (state.Entry, error) {
 	if err := installDeps(tool, false, opts.AssumeYes); err != nil {
 		return state.Entry{}, fmt.Errorf("installing deps for %s: %w", tool.Name, err)
 	}
-	version, err := install(tool, opts)
+	from, err := install(tool, opts)
 	if err != nil {
 		return state.Entry{}, err
 	}
-	return inspected(tool, opts, version), nil
+	return inspected(tool, opts, from), nil
 }
 
-// install runs a tool's installer. The version is only set for binaries, where
-// it can't be looked up afterwards.
-func install(tool registry.Tool, opts Options) (version string, err error) {
+// install runs a tool's installer. It returns the version only for binary and
+// custom tools, where it can't be looked up afterwards.
+func install(tool registry.Tool, opts Options) (from Upstream, err error) {
 	switch tool.Installer {
 	case "pipx":
-		return "", Pipx(tool, opts.Installed)
+		return from, Pipx(tool, opts.Installed)
 	case "cargo":
-		return "", Cargo(tool)
+		return from, Cargo(tool)
 	case "go":
-		return "", Go(tool)
+		return from, Go(tool)
 	case "gem":
-		return "", Gem(tool)
+		return from, Gem(tool)
 	case "npm":
-		return "", Npm(tool, opts.Installed)
+		return from, Npm(tool, opts.Installed)
 	case "binary":
-		return Binary(tool, opts.InstallDir, opts.GithubToken)
+		from.Version, err = Binary(tool, opts.InstallDir, opts.GithubToken)
+		return from, err
 	case "git":
-		return "", GitClone(tool)
+		return from, GitClone(tool)
 	case "system":
-		return "", System(tool, opts.AssumeYes)
+		return from, System(tool, opts.AssumeYes)
 	case "custom":
-		return "", CustomInstall(tool)
+		// First, so a release that comes out meanwhile isn't missed next time.
+		if HasUpstream(tool) {
+			if from, err = Latest(tool); err != nil {
+				fmt.Fprintf(os.Stderr, "  %s: couldn't find out which version this is: %v\n", tool.Name, err)
+			}
+		}
+		return from, CustomInstall(tool)
 	default:
-		return "", fmt.Errorf("unknown installer: %s", tool.Installer)
+		return from, fmt.Errorf("unknown installer: %s", tool.Installer)
 	}
 }
 
@@ -93,25 +101,25 @@ func Update(tool registry.Tool, opts Options) (state.Entry, error) {
 	if err := installDeps(tool, false, opts.AssumeYes); err != nil {
 		return state.Entry{}, fmt.Errorf("installing deps for %s: %w", tool.Name, err)
 	}
-	version, err := update(tool, opts)
+	from, err := update(tool, opts)
 	if err != nil {
 		return state.Entry{}, err
 	}
-	return inspected(tool, opts, version), nil
+	return inspected(tool, opts, from), nil
 }
 
-func update(tool registry.Tool, opts Options) (version string, err error) {
+func update(tool registry.Tool, opts Options) (from Upstream, err error) {
 	switch tool.Installer {
 	case "pipx":
-		return "", PipxReinstall(tool)
+		return from, PipxReinstall(tool)
 	case "cargo":
-		return "", CargoReinstall(tool)
+		return from, CargoReinstall(tool)
 	case "gem":
-		return "", GemUpgrade(tool)
+		return from, GemUpgrade(tool)
 	case "git":
-		return "", GitPull(tool)
+		return from, GitPull(tool)
 	case "system":
-		return "", nil // by the caller, with one SystemUpgrade for all of them
+		return from, nil // by the caller, with one SystemUpgrade for all of them
 	default:
 		// The rest get the latest by installing again.
 		return install(tool, opts)

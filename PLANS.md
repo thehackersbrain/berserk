@@ -91,7 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| the full update skips binary and custom tools without a word | 13 |
 | the full update fails when `cargo-update` is missing, even without cargo tools | 16 |
 | git: after a failed venv setup, every retry says "already cloned" | 17 |
 | a tool named twice, or by name and alias, is installed twice | 18 |
@@ -131,7 +130,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 - [x] **12. `update` only updates** [ran]. `berserk update <tool>` installs a tool you don't have and doesn't record it. Refuse and point to `berserk install`. With `--profile`, skip tools that aren't installed. For pacman tools, "installed" means pacman has it, whoever installed it. Run `pacman -Syu` once, not once per pacman tool.
   - gem: `update` says "updated" for a gem that isn't installed [ran].
   - When the state file can't be read, the full update installs every go tool in the catalog, and tries the same for gem and git tools [ran]. Skip the tools step and report the state file instead.
-- [ ] **13. The full update covers every backend.** Binary and custom tools are skipped without a word.
+- [x] **13. The full update covers every backend.** Binary and custom tools are skipped without a word.
   - Binary: download again only when the release tag changes. Read the tag from the `github.com/<repo>/releases/latest` redirect, because the API allows 60 requests an hour without a token and phase 4 brings the catalog to about 33 binary tools. If an install does hit the limit, say so and mention `github_token`.
   - Custom with `repo`: run the steps again when there's a new version, found as described under "New catalog fields".
   - Custom without `repo`: list them, with the command that updates them.
@@ -250,3 +249,5 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - `remove_steps` (item 11) are allowed with any installer, so an entry that moves from `custom` to `binary` can keep them for tools installed before (item 22). They run also when only leftovers are there, so write them to cope with missing files (`rm -f`). Give custom entries `bins` too: without them berserk can't tell that a tool was deleted by hand, and keeps listing it.
 - Update (item 12): a tool that's recorded but was deleted by hand is brought back, as it always was for most backends; `gem update` needed help with that. Named pacman tools are covered by one plain `pacman -Syu`, which runs before the other tools and no longer reinstalls the named packages.
 - A tool whose catalog entry moved to another installer is skipped by the full update until item 22 handles it.
+- New versions (item 13): a version tag counts only when it's plain numbers (`v1.2`, `1.2.3`), so release candidates and nightlies don't. A project with other tags and no releases needs `branch` in its entry. `update --backend` takes `binary` and `custom` too. A recorded command that was deleted also makes the full update install the tool again. The full update names tools that left the catalog.
+- GitHub answers 401 for a missing repo over git, so `git ls-remote` asks for a login; berserk turns that off with `GIT_TERMINAL_PROMPT=0`.

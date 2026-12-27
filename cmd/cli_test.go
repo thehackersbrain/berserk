@@ -66,6 +66,7 @@ func buildFor(dir, bin, osRelease string) {
 		"-X " + pkg + "/distro.osReleasePath=" + osReleasePath,
 		"-X " + pkg + "/distro.archReleasePath=" + filepath.Join(dir, "no-arch-release"),
 		"-X " + pkg + "/installer.GitHubAPI=" + github.url,
+		"-X " + pkg + "/installer.GitHubWeb=" + github.url + "/web",
 		"-X " + pkg + "/installer.GitInstallDir=" + optDir,
 		"-X " + pkg + "/installer.SystemPrefix=" + usrDir,
 	}, " ")
