@@ -28,8 +28,13 @@ var removeCmd = &cobra.Command{
 		}
 
 		var failed int
+		seen := map[string]bool{} // a tool may be named twice, or by an alias too
 		for _, name := range args {
 			t, recorded, ok := toRemove(name, reg, st)
+			if seen[t.Name] {
+				continue
+			}
+			seen[t.Name] = true
 			if !ok {
 				printInfo("%s isn't in the berserk catalog; removing it with pacman", name)
 			}

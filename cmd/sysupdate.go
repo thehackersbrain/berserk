@@ -29,6 +29,7 @@ func updateSystem(opts installer.Options) (bool, error) {
 	if !showNews(opts.AssumeYes) {
 		return false, nil
 	}
+	installer.AskForSudo()
 	return true, installer.SystemUpgrade(opts.AssumeYes)
 }
 

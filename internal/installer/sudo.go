@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
@@ -34,10 +36,26 @@ func sudoCanAsk() bool {
 	return true
 }
 
-// AskForSudo gets the password before a batch of installs or updates starts.
-// Parallel ones would otherwise scroll the prompt away. A failure isn't one yet:
-// the command that needs root reports it.
+// sudoRefresh is how often a batch renews sudo's memory of the password, which
+// lasts 5 minutes by default. A variable so tests can replace it; it has to stay
+// a plain string for that.
+var sudoRefresh = "4m"
+
+var (
+	sudoMu   sync.Mutex
+	sudoWarm bool // keepSudoWarm is at it
+)
+
+// AskForSudo gets the password before a batch of installs or updates starts,
+// and keeps sudo from asking again until berserk ends. Parallel installs would
+// otherwise scroll the prompt away. A failure isn't one yet: the command that
+// needs root reports it.
 func AskForSudo() {
+	sudoMu.Lock()
+	defer sudoMu.Unlock()
+	if sudoWarm {
+		return
+	}
 	if _, err := exec.LookPath("sudo"); err != nil || !sudoCanAsk() {
 		return
 	}
@@ -46,7 +64,29 @@ func AskForSudo() {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	_ = cmd.Run()
+	if cmd.Run() == nil {
+		sudoWarm = true
+		go keepSudoWarm()
+	}
+}
+
+// keepSudoWarm ends with berserk. With -n it never asks in the middle of an
+// install: if sudo has forgotten the password after all, it stops, and the next
+// command that needs root asks as usual.
+func keepSudoWarm() {
+	every, err := time.ParseDuration(sudoRefresh)
+	if err != nil {
+		panic(err)
+	}
+	for {
+		time.Sleep(every)
+		if exec.Command("sudo", "-n", "-v").Run() != nil {
+			sudoMu.Lock()
+			sudoWarm = false
+			sudoMu.Unlock()
+			return
+		}
+	}
 }
 
 // NeedsRoot reports whether installing or updating a tool will run sudo, as far

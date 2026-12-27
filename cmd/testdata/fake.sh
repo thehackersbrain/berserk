@@ -15,6 +15,8 @@
 #   tags           "<git url> <tag>", what `git ls-remote --tags` lists
 #   npm-scripts    npm packages with an install script
 #   repo-packages  what pacman's repos have
+#   slow           when it exists, installs and updates take a moment, and note
+#                  in `running` when they start (+pipx) and end (-pipx)
 #   new-berserk    the berserk that `pacman -Syu` brings
 #   aur-updates    what `paru -Qua` lists
 #   pacman-owns    "<path below usr> <package>", files that belong to pacman
@@ -44,6 +46,16 @@ if [[ -f $FAKE/fail ]]; then
       exit 1
     fi
   done <"$FAKE/fail"
+fi
+
+if [[ -e $FAKE/slow && $line != *--list ]]; then
+  case $line in
+  "pipx install"* | "pipx upgrade-all"* | "cargo install"* | "go install"* | "gem install"* | "gem update"* | "npm install"* | "git clone"* | "git "*" pull"*)
+    echo "+$name" >>"$FAKE/running"
+    trap 'echo "-$name" >>"$FAKE/running"' EXIT
+    sleep 0.05
+    ;;
+  esac
 fi
 
 unexpected() {

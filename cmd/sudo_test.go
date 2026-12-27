@@ -105,3 +105,37 @@ func TestSudoIsAskedOnlyWhenNeeded(t *testing.T) {
 		}
 	})
 }
+
+// sudo forgets the password after a few minutes. The tests' berserk refreshes it
+// every 100 ms instead of every 4 minutes.
+func TestSudoStaysWarm(t *testing.T) {
+	script, err := exec.LookPath("script")
+	if err != nil {
+		t.Skip("needs script, from util-linux")
+	}
+	s := newFakeOS(t)
+	s.set("repo-packages", "jq")
+	cfg := catalog(t, map[string]*string{"packages/tools.yaml": ptr(`tools:
+  - {name: long, installer: custom, steps: ['sleep 1'], depends: {arch: [jq]}}
+  - {name: rootless, installer: custom, steps: ['sleep 0.5']}
+`)})
+	run := func(args string) int {
+		s.clear("log")
+		wantCode(t, s.exec(script, "-qec", bkBin+" --config "+cfg+" "+args, "/dev/null"), 0)
+		return strings.Count(s.read("log"), "sudo -v")
+	}
+	if n := run("install -y long"); n < 4 {
+		t.Errorf("sudo -v ran %d times", n)
+	}
+	if n := run("install -y rootless"); n != 0 {
+		t.Errorf("sudo -v ran %d times for a tool that doesn't need root", n)
+	}
+	s.set("fail", "sudo -v")
+	if n := run("install -y long"); n != 1 { // it asked once, and gave up
+		t.Errorf("sudo -v ran %d times after failing", n)
+	}
+	s.clear("fail")
+	if n := run("update -y --no-aur"); n < 1 { // so its password lasts to the tools
+		t.Error("the full update didn't ask up front")
+	}
+}

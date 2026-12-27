@@ -91,7 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| a tool named twice, or by name and alias, is installed twice | 18 |
 | binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
 
 Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
@@ -139,8 +138,8 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 - [x] **16. cargo updates work out of the box.** Add `cargo-update` to `depends` in the PKGBUILD. `doctor` installs it with pacman if it's missing, instead of building it with `cargo install`.
 - [x] **17. git tools can be retried, and found.** A failed venv setup leaves the clone behind, and the next try says "already cloned". Remove what was created on failure, and create `/opt/berserk` when it's needed instead of relying on `doctor`.
   - Add `/opt/berserk/bin` to `PATH` in `berserk-user-config`'s zshrc, next to the other tool directories. Today only `doctor` adds it.
-- [ ] **18. No double installs** [ran]. `berserk install netexec nxc` installs the same tool twice. Dedupe after resolving aliases.
-- [ ] **19. Parallel installs behave.** `install --all` starts 120 installs at once. Run at most 4 at a time. Run custom scripts one by one, because they share the terminal, and npm and gem one at a time each, because each shares one folder.
+- [x] **18. No double installs** [ran]. `berserk install netexec nxc` installs the same tool twice. Dedupe after resolving aliases.
+- [x] **19. Parallel installs behave.** `install --all` starts 120 installs at once. Run at most 4 at a time. Run custom scripts one by one, because they share the terminal, and npm and gem one at a time each, because each shares one folder.
   - Ask for sudo only when something in the batch needs it.
   - Keep it warm with a loop in berserk that runs `sudo -n -v` every 4 minutes (sudo forgets after 5 by default) until the install or update ends, AUR builds included. It dies with the process, so there's nothing to track or clean up. `-n` means a refresh never prompts mid-install; if one fails, the loop stops and sudo asks as usual.
 
@@ -253,3 +252,4 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - Sync (item 15): berserk compares the catalog's commit with GitHub's first, so sudo is needed only when there's something new. git refuses to read root's repo as a user unless it gets `-c safe.directory=...`. The new berserk is started with plain `update --tools`, so later versions have to keep understanding that. The user's config applies only to `/usr/share/berserk`, not to a directory given with `--config`. An `install_dir` that doesn't exist yet is created; before, that failed.
 - cargo (item 16): **the PKGBUILD's `cargo-update` dependency is still to do on the main machine.** Until then the full update works without it: berserk updates its own cargo tools with `cargo install <crate>`, which rebuilds only when there's a newer version.
 - git (item 17): **`/opt/berserk/bin` in `berserk-user-config`'s zshrc is still to do on the main machine.** `berserk install` finishes a clone that an older berserk left half done, and refuses to touch a folder there that isn't a clone of the tool's repo.
+- Batches (item 19): the limit of 4 covers the full update as well, where all backends used to start at once. The full update asks for the password before `pacman -Syu`, so the same loop keeps it for the tools. `parallel: false` still only applies to installs and named updates; the full update's backends run side by side either way.

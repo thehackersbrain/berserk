@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/spf13/cobra"
@@ -134,8 +133,17 @@ var pkgNameRE = regexp.MustCompile(`^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*(/[A-Za-z0-9
 func resolveInstallArgs(args []string, reg *registry.Registry, noAUR bool) ([]installItem, error) {
 	var items []installItem
 	var missing []string
+	seen := map[string]bool{} // a tool may be named twice, or by an alias too
 	for _, name := range args {
-		if t, ok := reg.FindTool(name); ok {
+		t, ok := reg.FindTool(name)
+		if ok {
+			name = t.Name
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		if ok {
 			items = append(items, installItem{tool: *t})
 			continue
 		}
@@ -251,21 +259,11 @@ func runInstalls(items []installItem, opts installer.Options, parallel bool, st 
 		return it.aur != nil
 	})
 
-	if !parallel || len(items) == 1 {
-		for _, it := range items {
-			doOne(it)
-		}
-	} else {
-		var wg sync.WaitGroup
-		for _, it := range items {
-			wg.Add(1)
-			go func(item installItem) {
-				defer wg.Done()
-				doOne(item)
-			}(it)
-		}
-		wg.Wait()
+	tools := make([]registry.Tool, len(items))
+	for i, it := range items {
+		tools[i] = it.tool
 	}
+	inBatches(tools, parallel, func(i int) { doOne(items[i]) })
 	for _, it := range aurItems {
 		doOne(it)
 	}

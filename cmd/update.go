@@ -97,7 +97,9 @@ those tools are updated.`,
 					unknown = append(unknown, name)
 					continue
 				}
-				tools = append(tools, *t)
+				if !slices.ContainsFunc(tools, func(have registry.Tool) bool { return have.Name == t.Name }) {
+					tools = append(tools, *t)
+				}
 			}
 			if len(unknown) > 0 {
 				return fmt.Errorf("unknown tool(s): %s", strings.Join(unknown, ", "))
@@ -335,7 +337,8 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 			printMu.Lock()
 			printProgress("Updating %s packages...", b.name)
 			printMu.Unlock()
-			err := b.fn()
+			var err error
+			limited(func() { err = b.fn() })
 			for _, t := range reg.Tools {
 				if t.Installer == b.name && !filled[t.Name] && !installer.HasUpstream(t) && err == nil {
 					err = refresh(t, nil)
@@ -372,7 +375,9 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				printMu.Lock()
 				printProgress("Updating npm tool: %s", t.Name)
 				printMu.Unlock()
-				if err := refresh(t, installer.Npm(t, true)); err != nil {
+				var err error
+				limited(func() { err = refresh(t, installer.Npm(t, true)) })
+				if err != nil {
 					failed.Add(1)
 					printMu.Lock()
 					printWarn("npm update %s: %v", t.Name, err)
@@ -396,7 +401,9 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				printMu.Lock()
 				printProgress("Updating go tool: %s", t.Name)
 				printMu.Unlock()
-				if err := refresh(t, installer.Go(t)); err != nil {
+				var err error
+				limited(func() { err = refresh(t, installer.Go(t)) })
+				if err != nil {
 					failed.Add(1)
 					printMu.Lock()
 					printWarn("go update %s: %v", t.Name, err)
@@ -420,7 +427,9 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				printMu.Lock()
 				printProgress("Updating gem: %s", t.Name)
 				printMu.Unlock()
-				if err := refresh(t, installer.GemUpgrade(t)); err != nil {
+				var err error
+				limited(func() { err = refresh(t, installer.GemUpgrade(t)) })
+				if err != nil {
 					failed.Add(1)
 					printMu.Lock()
 					printWarn("gem update %s: %v", t.Name, err)
@@ -444,7 +453,9 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 				printMu.Lock()
 				printProgress("Updating git repo: %s", t.Name)
 				printMu.Unlock()
-				if err := refresh(t, installer.GitPull(t)); err != nil {
+				var err error
+				limited(func() { err = refresh(t, installer.GitPull(t)) })
+				if err != nil {
 					failed.Add(1)
 					printMu.Lock()
 					printWarn("git update %s: %v", t.Name, err)
@@ -696,22 +707,7 @@ func updateAll(tools []registry.Tool, opts installer.Options, parallel bool, st 
 		printMu.Unlock()
 	}
 
-	if !parallel {
-		for _, t := range tools {
-			doOne(t)
-		}
-		return failed.Load()
-	}
-
-	var wg sync.WaitGroup
-	for _, t := range tools {
-		wg.Add(1)
-		go func(tool registry.Tool) {
-			defer wg.Done()
-			doOne(tool)
-		}(t)
-	}
-	wg.Wait()
+	inBatches(tools, parallel, func(i int) { doOne(tools[i]) })
 	return failed.Load()
 }
 
