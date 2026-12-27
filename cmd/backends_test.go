@@ -53,8 +53,8 @@ func backendCases() map[string]backendCase {
 		"pipx from PyPI with a Python version": {
 			tool: "oldtool", yaml: `installer: pipx, package: oldtool, python_version: "3.11"`, command: "oldtool",
 			newer:   latest("oldtool"),
-			install: step{[]string{"pipx install oldtool --python python3.11"}, "pipx install*"},
-			update:  step{[]string{"pipx install --force oldtool --python python3.11"}, "pipx install*"},
+			install: step{[]string{"pipx install oldtool --python python3.11 --fetch-python=missing"}, "pipx install*"},
+			update:  step{[]string{"pipx install --force oldtool --python python3.11 --fetch-python=missing"}, "pipx install*"},
 			remove:  &step{[]string{"pipx uninstall oldtool"}, "pipx uninstall*"},
 		},
 		"cargo": {

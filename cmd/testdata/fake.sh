@@ -252,11 +252,15 @@ npm error Remove arguments must only contain package names, eg:"
 
 pipx)
   bin=$HOME/.local/bin venvs=$HOME/.local/share/pipx/venvs
+  python=3.14
+  venv_python() { # an existing venv keeps its Python
+    [[ ! -e $venvs/$pkg ]] || python=$(sed 's/.*"Python \(.*\)\.7".*/\1/' "$venvs/$pkg/pipx_metadata.json")
+  }
   describe() { # what pipx and pip leave in the venv
     local info=$venvs/$pkg/lib/python3.14/site-packages
     rm -rf "${venvs:?}/$pkg" && mkdir -p "$info/${pkg//-/_}-$version.dist-info" "$info/dep-1.0.dist-info"
-    printf '{"main_package": {"package": "%s", "package_or_url": "%s", "package_version": "%s", "apps": [%s]}}\n' \
-      "$pkg" "$1" "$version" "$(printf '"%s",' "${bins[@]}" | sed 's/,$//')" >"$venvs/$pkg/pipx_metadata.json"
+    printf '{"main_package": {"package": "%s", "package_or_url": "%s", "package_version": "%s", "apps": [%s]}, "python_version": "Python %s.7"}\n' \
+      "$pkg" "$1" "$version" "$(printf '"%s",' "${bins[@]}" | sed 's/,$//')" "$python" >"$venvs/$pkg/pipx_metadata.json"
     # A dependency from git, to not be mistaken for the package.
     echo '{"url": "https://github.com/o/dep", "vcs_info": {"commit_id": "bad", "vcs": "git"}}' >"$info/dep-1.0.dist-info/direct_url.json"
     [[ $1 != git+* ]] || printf '{"url": "%s", "vcs_info": {"commit_id": "%s", "vcs": "git"}}\n' "${1#git+}" "$(commit "$version")" \
@@ -277,26 +281,32 @@ pipx)
     ;;
   install)
     shift
-    force='' src=''
+    force='' src='' fetch='' preinstalled=()
     while (($#)); do
       case $1 in
       --force) force=1 ;;
-      --python) shift ;;
+      --python) python=${2#python} && shift ;;
+      --fetch-python=missing) fetch=1 ;;
+      --preinstall) preinstalled+=("$2") && shift ;;
       -*) unexpected "unknown option" ;;
       *) src=$1 ;;
       esac
       shift
     done
     [[ -n $src ]] || unexpected "nothing to install"
+    [[ $python == 3.14 || -n $fetch ]] || die 1 "No executable for the provided Python version '$python' found"
     lookup "$src" "${src##*/}"
     if [[ -z $force && -e $FAKE/db/pipx/$pkg ]]; then
       # Does nothing, and exits 0.
       echo "'$pkg' is already installed. Not modifying existing installation."
       exit 0
     fi
+    # --force ignores --python, and exits 0.
+    venv_python
     put_bins "$bin"
     record pipx "$src"
     describe "$src"
+    printf '%s\n' "${preinstalled[@]}" >"$venvs/$pkg/preinstalled"
     ;;
   uninstall)
     [[ -e $FAKE/db/pipx/${2-} ]] || die 1 "Nothing to uninstall for ${2-}"
@@ -312,6 +322,7 @@ pipx)
       read -r src _ <"$FAKE/db/pipx/$p"
       [[ $src != git+* ]] || continue
       upgrade pipx "$p" "$bin"
+      venv_python
       describe "$src"
     done
     ;;

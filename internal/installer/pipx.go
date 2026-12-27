@@ -1,9 +1,13 @@
 package installer
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
 )
@@ -64,10 +68,65 @@ func pipxInstall(tool registry.Tool, force bool) error {
 	}
 	args = append(args, pipxSource(tool))
 	if tool.PythonVersion != "" {
-		args = append(args, "--python", "python"+tool.PythonVersion)
+		// pipx downloads it if it isn't installed.
+		args = append(args, "--python", "python"+tool.PythonVersion, "--fetch-python=missing")
 	}
+	for _, dep := range tool.PipDeps {
+		args = append(args, "--preinstall", dep)
+	}
+	install := func() error { return runCmd("pipx", args...) }
 
-	return runCmd("pipx", args...)
+	// With --force, pipx ignores --python and keeps the venv's Python.
+	if app, wrong := pipxOnWrongPython(tool); force && wrong {
+		return withoutVenv(app.venv, install)
+	}
+	return install()
+}
+
+// withoutVenv runs install with a venv out of the way, and puts it back if that
+// fails. It waits outside of pipx's folder for venvs, where pipx would take it
+// for a tool.
+func withoutVenv(venv string, install func() error) error {
+	old := filepath.Join(filepath.Dir(filepath.Dir(venv)), "."+filepath.Base(venv)+".berserk-old")
+	if err := os.RemoveAll(old); err != nil { // from an install that was interrupted
+		return err
+	}
+	if err := os.Rename(venv, old); err != nil {
+		return err
+	}
+	if err := install(); err != nil {
+		return errors.Join(err, os.RemoveAll(venv), os.Rename(old, venv))
+	}
+	return os.RemoveAll(old)
+}
+
+// pipxOnWrongPython looks for the tool's venv, and reports whether it has
+// another Python than the catalog asks for.
+func pipxOnWrongPython(tool registry.Tool) (pipxApp, bool) {
+	if tool.PythonVersion == "" {
+		return pipxApp{}, false
+	}
+	apps, err := pipxApps()
+	if err != nil {
+		return pipxApp{}, false // the install itself will say what's wrong
+	}
+	// One by the same name can be from another source.
+	name := pyName(cmp.Or(tool.Package, tool.Name))
+	i := slices.IndexFunc(apps, func(a pipxApp) bool { return a.from(tool) || pyName(a.name) == name })
+	if i < 0 || strings.HasPrefix(apps[i].python+".", "Python "+tool.PythonVersion+".") {
+		return pipxApp{}, false
+	}
+	return apps[i], true
+}
+
+// NewPython reports whether a pipx tool has to be installed again to get the
+// Python its catalog entry asks for: `pipx upgrade-all` keeps the one it has.
+func NewPython(tool registry.Tool) (from, to Upstream, needed bool) {
+	if tool.Installer != "pipx" {
+		return from, to, false
+	}
+	app, wrong := pipxOnWrongPython(tool)
+	return Upstream{Version: app.python}, Upstream{Version: "Python " + tool.PythonVersion}, wrong
 }
 
 // UpdatePipx upgrades everything pipx has, except the packages in skip. Those

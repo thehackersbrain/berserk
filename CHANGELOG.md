@@ -18,6 +18,8 @@ Tools can come from any release, or be compiled from the newest commit, and swit
 - Several pacman packages in one install share one `pacman -S`, and one question.
 - `cargo` tools with a `repo` are built from git.
 - `system` tools without a description show pacman's.
+- `python_version` works for a Python that isn't installed: pipx downloads it. When an entry's `python_version` changes, the next update installs the tool again with that Python.
+- `pip_deps` works for `pipx` tools too.
 
 ### 🐛 Bug Fixes
 

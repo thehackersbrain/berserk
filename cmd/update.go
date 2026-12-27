@@ -550,12 +550,21 @@ func findUpdates(reg *registry.Registry, want func(string) bool, st *state.State
 	)
 	slots := make(chan struct{}, 8)
 	for _, t := range reg.Tools {
-		if !want(t.Installer) || !installer.HasUpstream(t) || !installedByBerserk(t, st) {
+		if !want(t.Installer) || !installedByBerserk(t, st) {
 			continue
 		}
 		e, _ := st.Entry(t.Name)
 		if e.Updated.IsZero() {
 			continue // withoutDetails has it
+		}
+		if from, to, needed := installer.NewPython(t); needed {
+			mu.Lock()
+			updates = append(updates, toolUpdate{t, from, to})
+			mu.Unlock()
+			continue
+		}
+		if !installer.HasUpstream(t) {
+			continue
 		}
 		wg.Add(1)
 		go func() {

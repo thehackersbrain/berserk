@@ -110,6 +110,8 @@ func outputOf(cmd *exec.Cmd) (string, error) {
 
 type pipxApp struct {
 	name    string // the venv, which is the name pipx uses
+	venv    string // its folder
+	python  string // "Python 3.14.2"
 	source  string // what `pipx install` was given
 	version string
 	commit  string // for git sources
@@ -137,6 +139,7 @@ func pipxApps() ([]pipxApp, error) {
 				Version string   `json:"package_version"`
 				Apps    []string `json:"apps"`
 			} `json:"main_package"`
+			Python string `json:"python_version"`
 		}
 		data, err := os.ReadFile(f)
 		if err != nil || json.Unmarshal(data, &meta) != nil {
@@ -149,6 +152,8 @@ func pipxApps() ([]pipxApp, error) {
 		venv := filepath.Dir(f)
 		apps = append(apps, pipxApp{
 			name:    filepath.Base(venv),
+			venv:    venv,
+			python:  meta.Python,
 			source:  meta.Main.Source,
 			version: meta.Main.Version,
 			commit:  pipCommit(venv, meta.Main.Package),
