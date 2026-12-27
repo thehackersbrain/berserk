@@ -1,0 +1,208 @@
+# berserk CLI: reliability plan
+
+Status: **not started**. Written 2026-12-27 against v0.5.0 (`743527d`). Tick items off as they land, and add anything learned under "Progress notes" so the next session can pick up from this file alone.
+
+## Goal
+
+Berserk exists to install tools **from their source, at the newest version upstream has**. pacman and the AUR are often some versions behind, which is why there are so many backends. pacman, the AUR and the full system update came later, when berserk became the distro's default package manager, to put everything behind one command. They're no substitute for the catalog.
+
+So a catalog tool should be the latest upstream version, and when berserk says a tool is installed, updated or removed, that's true. Today several backends report success after a failure, some tools can't be removed, and the code that does this work has almost no tests.
+
+**Where a catalog tool comes from**, best first:
+
+1. Nothing to compile (Python, shell, Ruby, JavaScript): upstream's git HEAD, or its PyPI, gem or npm package.
+2. Compiled tools (Go, Rust, C): upstream's prebuilt binary from its latest release.
+3. No prebuilt binary: compile from upstream (`go`, `cargo`, `custom`).
+4. pacman, only while its version is as new as upstream's, or where being slightly behind doesn't matter.
+
+**The catalog is hand-picked.** We maintain `berserk-repo` and write its entries; others can only propose one through a PR. It holds tools that need to be at upstream's latest, not every tool there is, so this plan fixes existing entries and adds no new tools. Entries should stay short and cheap to maintain. Tools that pacman handles well don't get an entry: profiles and categories name them directly (item 24).
+
+**Not goals**: vetting upstreams, script allowlists, checksum gates or extra confirmation prompts for catalog tools. The package crafter does that review when writing the entry. This is a tool manager for a pentesting distro, so dangerous tools are expected and need no warnings.
+
+How sure each finding is: **[ran]** means reproduced locally or checked against the real upstream. Everything else comes from reading the code, so confirm it with a failing test before fixing it.
+
+## Working on this
+
+- Work on the `testing` branch, one phase per session. The approved work is what's written here: if something needs a change to the plan, stop and ask first.
+- Clone `berserk-repo` (GitHub, `berserkarch`) next to this repo to try things against the real catalog: `go run . --config ../berserk-repo search nmap`. `check-catalog` goes in `berserk-dev-tools` (GitLab, `berserkarch`), on a `testing` branch.
+- `make check` runs vet and the race tests, the same as CI. One test: `go test ./internal/installer -run TestName`.
+- Automated tests never touch the network or the real system. CI runs on Ubuntu, so the tests link in a fake os-release (see `cmd/cli_test.go`). What tests replace is a package variable or a struct field (`aur.RPC`, `selfUpdater`, `testingChannel`); follow that pattern.
+- Real installs, updates and removals belong in a throwaway Berserk Arch VM.
+- Print under `printMu` when code can run in parallel, and run pacman through `runPacman`, which holds a lock.
+- Installed systems get everything through `pacman -Syu` and `berserk update`, so check each change against a system that already has the previous version.
+
+## Decisions
+
+- **npm tools go in `~/.local`**, without sudo. Only that user has them, as with pipx, cargo, go and gem tools.
+- **npm install scripts are always allowed** for catalog tools.
+- **Tools that need root** get `root: true` in the catalog, and berserk links their commands into `/usr/local/bin`, so plain `sudo <tool>` works.
+- **`berserk update` also syncs the catalog.** `berserk sync` stays for syncing on its own.
+- **Personal settings go in `~/.config/berserk/config.yaml`**, which syncs never touch.
+- **Users can choose to compile** with `berserk install --source <tool>`. The default stays upstream's prebuilt binary when there is one.
+- **Source first**: never move a catalog tool to pacman just because that's easier.
+- **`cargo-update` is a hard dependency** of the berserk package. `berserk doctor` still checks for it and installs it with pacman, only if it's missing.
+- **sudo is kept warm by a loop inside berserk**, as yay and paru do.
+- **Staying with Go.** A rewrite wouldn't have prevented these bugs.
+
+## New catalog fields
+
+All optional. Older berserk versions ignore unknown **fields**, but an unknown **value** in an existing field (a new `installer` or `runtime`) makes them reject the whole catalog, so every command stops working [ran]. So new behaviour always gets a new field, never a new value.
+
+- `bins: [name, ...]`: the commands the tool provides. Used to check an install, to pick files out of a release archive, to remove go tools, and to make the `root` links.
+- `root: true`: make the tool's commands work with plain `sudo`. Validation requires `bins` with it.
+- `remove_steps: [...]`: how to remove a `custom` tool. Runs the same way as `steps`.
+- `repo` on a custom tool: where berserk looks for a new version. That's the latest release, or the newest version tag if the project makes no releases. With `branch` set too, it follows that branch's commits instead.
+- `source:`: a second way to install the tool, by compiling it. Takes the same installer fields as the entry itself (`installer`, `repo`, `package`, `steps`, `depends`), and is validated the same way:
+
+  ```yaml
+  - name: ffuf
+    installer: binary
+    repo: ffuf/ffuf
+    asset_pattern: "ffuf_*_linux_amd64.tar.gz"
+    source:
+      installer: go
+      package: github.com/ffuf/ffuf/v2@master
+  ```
+- `packages: [...]` on a profile or category: pacman packages that belong to it without having a tool entry:
+
+  ```yaml
+  profiles:
+    - name: recon
+      packages: [nmap, masscan]
+  ```
+- `package` alongside `repo` on a pipx tool: `repo` is still what gets installed; `package` is the name pipx knows it by, used for removal.
+- `min_berserk: 0.8.0` in a new `catalog.yaml` at the root of the catalog: the oldest berserk that can use it (item 8).
+
+## Phase 0: tests first
+
+No release of its own; done in the same session as phase 1. Coverage today is 11% in `internal/installer`, with every backend's install, update and remove at 0%, and 0% in `internal/conflict`. The end-to-end tests only install with `--dry-run`.
+
+- [ ] **CI on `testing`.** `test.yml` only runs on `main` and pull requests. Add the `testing` branch.
+- [ ] **Fake system.** Extend the harness in `cmd/cli_test.go` with fake `sudo`, `npm`, `pipx`, `cargo`, `go`, `gem`, `git`, `pacman` and `paru`. Each logs its arguments and can be told to fail, or to copy npm 12's "scripts skipped, exit 0". `PATH` holds only the fakes and links to basic shell tools, so a missing fake fails the test instead of reaching the real system.
+- [ ] **Fake GitHub.** A local test server for the binary installer. The API address and `/opt/berserk` become replaceable, following the `aur.RPC` pattern.
+- [ ] **Every backend.** Install, update and remove, each succeeding and failing. Check the commands run, the exit code, the message and the state file.
+- [ ] **Custom steps** through a real `bash`: variables, `cd`, heredocs, `awk '{print $2}'`, and a `curl | bash` whose download fails.
+- [ ] **The rest.** Parallel installs under the race detector, `doctor`'s PATH edits in a temp home, and `conflict`'s parsing.
+- [ ] **`check-catalog`** in `berserk-toolings/berserk-dev-tools`: compares the version each entry would install with the newest one upstream, for every backend and pacman too. It flags entries that are behind, can't be installed, or compile when upstream has a prebuilt binary. It also loads the catalog with berserk itself and runs `bash -n` on custom steps. It learns the new fields as phases 2 and 3 add them. Run by hand before catalog pushes and when reviewing a PR; it can check a single file. It needs the network, so it's not in CI.
+
+Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
+
+## Phase 1: "installed" must mean installed (0.6.0)
+
+- [ ] **1. Shell variables reach the shell** [ran]. `internal/registry/loader.go:110` and `:202` run `os.ExpandEnv` over whole catalog files, so `$dir`, `$$`, `$?` and awk's `$2` are blank before the shell sees them. Expand only `config.yaml` (`:183`), where `$GITHUB_TOKEN` is useful. Catalog steps that use `$USER` or `$HOME` keep working, because the shell expands those itself.
+- [ ] **2. Steps share one shell** [ran]. `internal/installer/custom.go` runs each step in its own `sh -c`, so variables and `cd` are lost between steps. Run all of them in one `bash`, printing each step's header as it starts and naming the one that failed. An early `exit 0` in a step must not count as the whole install succeeding.
+- [ ] **3. Failed downloads fail the install** [ran]. `curl … | bash` with a dead URL prints "installed". Use `set -eo pipefail`. This also stops a multi-line step at its first failing line, where today only the last command counts.
+- [ ] **4. npm install scripts run** [ran]. Arch ships npm 12, which skips unapproved install scripts and still exits 0. Gemini loses two (`@github/keytar`, `node-pty`); Codex has none. Pass `--dangerously-allow-all-scripts`; with it Gemini builds both and starts.
+- [ ] **5. npm leaves pacman's `/usr` alone.** Install with `--prefix ~/.local` and no sudo.
+  - Update only the npm tools in berserk's state. `sudo npm update -g` covers pacman-owned packages too (npm, node-gyp, semver, yarn).
+  - Existing systems: for each npm tool in the state that's still in `/usr/lib/node_modules`, install the new copy first, then remove the old one with `sudo npm uninstall -g`.
+  - Remove: strip a version suffix like `@latest`, which npm rejects [ran], and look in both places, because the tool may still be in `/usr`.
+  - `doctor` checks `~/.local/bin` for npm instead of npm's own prefix.
+- [ ] **6. Check the result.** If the entry has `bins`, look for them where that installer puts them. If one is missing, the install fails and nothing is recorded.
+  - If they're there but the shell wouldn't find them, or would find another copy first, say so. Berserk Arch's zshrc puts `~/go/bin`, `~/.local/bin` and `~/.cargo/bin` at the end of `PATH`, so an older pacman copy in `/usr/bin` wins.
+- [ ] **7. Readable errors** [ran]. Every failure prints the full usage text after it. Show usage only for wrong flags or arguments.
+- [ ] **8. The catalog can ask for a newer berserk.** Read `min_berserk` and, when this berserk is older, stop with "update berserk first: sudo pacman -Syu". It has to ship now, so it's already on users' systems when phase 4 needs it. 0.5.0 and older can't know about it.
+  - `berserk update` must still do its system steps when the catalog is too new, missing or broken. Today it loads the catalog first and stops there [ran], which would block the very update that fixes it. Only the tools step needs the catalog.
+
+**Done when:** on a VM, Gemini installs and starts, `berserk remove` takes it away (from `~/.local`, and from `/usr` when 0.5.0 installed it), a custom tool with variables across steps works, a dead download URL ends in an error, `berserk update` runs pacman even with a catalog it can't use, and an npm tool installed by 0.5.0 moves to `~/.local` on update.
+
+## Phase 2: update and remove do what they say (0.7.0)
+
+- [ ] **9. The state records enough.** Today it holds only the installer, so once a catalog entry changes, nothing knows how to update or remove what was installed. Record the installer, package name, commands with their paths, and version or commit. Entries from older versions get filled in at the next update, which reinstalls those tools once. The items below build on this.
+- [ ] **10. Remove uses the right name.** `internal/installer/install.go:104` removes by catalog name. Use what the state recorded, then `package`/`bins` from the catalog. A tool that has left the catalog can then still be removed.
+  - pipx: eight tools have another package name (certipy, capa, sherlock, pwncat, donut, wifite, responder, bloodhound-python).
+  - go: ligolo-ng installs `proxy`.
+- [ ] **11. Custom tools can be removed** with `remove_steps`. Without them, say what to do by hand, as today.
+- [ ] **12. `update` only updates** [ran]. `berserk update <tool>` installs a tool you don't have and doesn't record it. Refuse and point to `berserk install`. With `--profile`, skip tools that aren't installed. For pacman tools, "installed" means pacman has it, whoever installed it. Run `pacman -Syu` once, not once per pacman tool.
+- [ ] **13. The full update covers every backend.** Binary and custom tools are skipped without a word.
+  - Binary: download again only when the release tag changes. Read the tag from the `github.com/<repo>/releases/latest` redirect, because the API allows 60 requests an hour without a token and phase 4 brings the catalog to about 33 binary tools. If an install does hit the limit, say so and mention `github_token`.
+  - Custom with `repo`: run the steps again when there's a new version, found as described under "New catalog fields".
+  - Custom without `repo`: list them, with the command that updates them.
+- [ ] **14. Python tools from git really update** [ran]. `berserk update` runs `pipx upgrade-all`, which leaves a git tool on its old commit until its version number changes. That affects all 35 pipx tools installed from a repo. Compare the recorded commit with `git ls-remote`, and reinstall with `--force` when it differs.
+- [ ] **15. `berserk update` syncs the catalog** after pacman and the AUR and before the tools, then reloads it. `--tools` syncs too. If the pull fails, warn and carry on with the catalog that's there.
+  - If the pacman step replaced berserk itself, start the new one for the remaining steps. Otherwise the old berserk would read a catalog meant for the new one.
+  - Read `~/.config/berserk/config.yaml` on top of `/usr/share/berserk/config.yaml`: a key set in the user's file wins, and `GITHUB_TOKEN` in the environment still wins over both. The catalog's git repo tracks the system file, so a user's edit there blocks the pull once upstream changes it too. Point the README at the user's file, and when a pull fails because the system file was edited, say to move the settings. `cmd/docker.go:42` reads `docker_data_dir` from the system file on its own, so it has to follow the same rule.
+- [ ] **16. cargo updates work out of the box.** Add `cargo-update` to `depends` in the PKGBUILD. `doctor` installs it with pacman if it's missing, instead of building it with `cargo install`.
+- [ ] **17. git tools can be retried, and found.** A failed venv setup leaves the clone behind, and the next try says "already cloned". Remove what was created on failure, and create `/opt/berserk` when it's needed instead of relying on `doctor`.
+  - Add `/opt/berserk/bin` to `PATH` in `berserk-user-config`'s zshrc, next to the other tool directories. Today only `doctor` adds it.
+- [ ] **18. No double installs** [ran]. `berserk install netexec nxc` installs the same tool twice. Dedupe after resolving aliases.
+- [ ] **19. Parallel installs behave.** `install --all` starts 120 installs at once. Run at most 4 at a time. Run custom scripts one by one, because they share the terminal, and npm and gem one at a time each, because each shares one folder.
+  - Ask for sudo only when something in the batch needs it.
+  - Keep it warm with a loop in berserk that runs `sudo -n -v` every 4 minutes (sudo forgets after 5 by default) until the install or update ends, AUR builds included. It dies with the process, so there's nothing to track or clean up. `-n` means a refresh never prompts mid-install; if one fails, the loop stops and sudo asks as usual.
+
+**Done when:** on a VM, each backend installs, updates and removes a tool cleanly, a git tool picks up a new commit on `berserk update`, a custom tool updates after a new release, and a batch longer than 5 minutes asks for the password once.
+
+## Phase 3: what the new catalog needs (0.8.0)
+
+- [ ] **20. Binary installer.** It becomes the main backend, so it has to handle what upstreams really publish.
+  - Extract `.tar.xz`, `.tar.bz2`, `.tar.zst` and single-file `.gz` (chisel). Today these are saved as if they were the program.
+  - Allow `*` in `asset_pattern`, for names with a version in the middle. Without a `*` it still matches any part of the name, as today.
+  - Extract each of `bins`, not just one file (frp has `frpc` and `frps`).
+- [ ] **21. `root: true` links.** sudo looks in `/usr/local/bin` but not in the home directory, so link the tool's `bins` there.
+  - Binary tools are already in `/usr/local/bin` and need no link. For a tool like naabu the setting only matters when it's built with `--source`.
+  - Create links on install and on update, so tools that are already installed get them too, and delete them on remove. Only replace or delete files the state says are berserk's.
+- [ ] **22. A tool can change installer.** Phase 4 moves 24 tools from go or cargo to binary, and `--source` switches back and forth. When the recorded installer differs from the wanted one, install the new way first, then remove the old copy, so it can't hide the new one in `PATH`. If the old copy is a pacman package that others need, leave it.
+  - The new command can land on the same path as the old one or its link. Never delete a path the new install now owns.
+  - Don't show the "already installed via cargo, use `berserk remove` first" warning for tools berserk itself installed.
+- [ ] **23. `--source` compiles instead of downloading.** `berserk install --source <tool>` uses the entry's `source:` block and builds upstream's newest commit, which can be ahead of the latest release.
+  - The state records the choice. `update` rebuilds only when there's a new commit, and `remove` uses the recorded method.
+  - Installing again with or without the flag switches between the two (item 22).
+  - Tools that already come from git or get compiled (impacket, hakrawler) install as usual, with a note that there's nothing newer to choose.
+  - A named tool that comes from a release and has no `source:` is an error before anything is installed. With `--profile`, `--category` or `--all`, those use the release and are listed.
+  - cargo needs `--git` support for this (a `repo` on a cargo tool).
+  - `berserk search info` shows whether a tool can be compiled.
+- [ ] **24. Profiles and categories can list pacman packages** [ran]. Today only tools with a catalog entry can be members, so nmap needs a whole `system` entry just to be in `recon`. A `packages:` list is ignored without a word.
+  - When the catalog loads, each listed package becomes a `system` tool with those profiles and categories, so install, search, list, update and remove treat it like any other. The same package in several lists is one tool. One that also has a tool entry is a catalog error.
+  - Descriptions come from pacman, so there's nothing to write or keep current.
+  - pacman's repos only, not the AUR, which has to ask about each package.
+  - A batch installs all its pacman packages in one `pacman -S` call.
+
+**Done when:** on a VM, a tool moves from go to binary, then to `--source` and back, without leaving a copy behind; `sudo responder` runs without a full path; and a profile with a `packages:` list installs them all.
+
+## Phase 4: catalog at upstream's latest (`berserk-repo`)
+
+All found by comparing the entries with their upstreams [ran]. Reaches users only after 0.8.0 is in core, all together, with `min_berserk: 0.8.0`.
+
+- [ ] **Stuck on an old major version.** Go puts the major version in the module path, so `@latest` never crosses it: amass gets v4.2.0 from 2023 (upstream is at v5.1.3), dalfox v2.13.2 (v3.3.0), cloudfox v1.17.0 (v2.0.5), and trufflehog a 2022 commit (v3.101.0). All four publish binaries: move them to `binary`.
+- [ ] **Compiled although a prebuilt binary exists.** 21 of the 24 go tools (the four above included) and 3 of the 4 cargo tools (rustscan, feroxbuster, rusthound-ce) publish Linux binaries. Move them to `binary`: same version or newer, with no compiling. Keep today's go or cargo setup as their `source:` block, pointed at the newest commit; dalfox, cloudfox, amass and trufflehog need theirs worked out for the new major version (trufflehog can't use `go install`). hakrawler, peekr and hiddenwave have none and stay. So does tlsx: its newest release is v1.5.0, but `go install` already gets v1.5.4. ligolo-ng needs the right asset: its proxy and agent are separate downloads. Install each changed entry once: archives name the program inside in different ways, and only an install shows that.
+- [ ] **frp**: the pattern matches no release asset. Use `frp_*_linux_amd64.tar.gz` and `bins: [frpc, frps]`.
+- [ ] **sqlmap**: no Python packaging, so pipx can't install it. Use `git` with `entry_scripts: [sqlmap.py]`, which runs upstream's HEAD.
+- [ ] **linux-exploit-suggester**: a shell script whose latest release has no files to download, and the repo moved to `The-Z-Labs/linux-exploit-suggester`. Use `custom` steps that fetch the script from the `master` branch, with `repo`, `branch: master` and `remove_steps`. Its one release never changes, so following releases would never update it.
+- [ ] **binwalk**: rewritten in Rust, with no prebuilt binary. Use `cargo`.
+- [ ] **bulk-extractor**: `bulk_extractor` isn't in the repos, and blackarch's `bulk-extractor` is an old build. Upstream's 2.2.0 comes as source or a `.snap`, so it's part of open question 1.
+- [ ] **sliver**: its `curl` lacks `-f`, so an error page would be piped into `bash`.
+- [ ] **bloodhound**: its custom steps only unpack a release binary, so it can be a plain `binary` entry with `bins: [bloodhound-cli]`.
+- [ ] **Custom tools**: add `repo` so they update (adaptix, which has version tags but no releases, caido-cli, caido-desktop, en-croissant, pe-bear, sliver). claude and opencode install through their own scripts; leave them listed.
+- [ ] Add `package`, `bins`, `remove_steps` and `root: true` where they're needed. `root` candidates: responder, mitm6, wifite, and naabu for its source build.
+- [ ] **pacman tools**: replace the `system` entries that are only a name, description and tags with `packages:` lists. Keep an entry where it adds something: an alias (radare2 / `r2`, proxychains-ng / `proxychains4`) or a friendlier name (exiftool / `perl-image-exiftool`).
+- [ ] **Docs**: `tools.yaml.example` explains the new fields and what we accept in a PR (needs upstream's latest, passes `check-catalog`).
+- [ ] `check-catalog` passes for every entry, and every listed package exists in pacman's repos.
+
+## Order and publishing
+
+1. Phases 0 and 1 in one session, then phases 2, 3 and 4, each in a fresh session.
+2. Each release updates `README.md` (including its `verbose` entry, which doesn't match the code), `CHANGELOG.md` and the berserk page in the wiki, which has a second copy in `official-web/src/content/wiki`. Blog posts stay as they are.
+3. **Everything goes through testing first**, never straight to core. That's the workspace's promotion gate (root `TODO.md`, "Testing channel"). One phase is in testing at a time.
+   1. The work is done in a VM, on the `testing` branch, and the maintainer commits and pushes it.
+   2. On the main machine: pull, review, and merge `testing` into `main`.
+   3. Tag a pre-release (`v0.6.0-rc1`). GitHub builds the binary, because the PKGBUILD downloads it from there.
+   4. Package it as `0.6.0rc1`, which pacman sorts before `0.6.0` [ran], on `berserk-core-src`'s existing `testing` branch. Push it to `berserkarch-testing` and run `sync-mirror testing`.
+   5. On a VM: `berserk testing enable`, then upgrade from stable with `pacman -Syu`, and on a fresh install. Something wrong: fix it and publish rc2. Never reuse a version, because the mirror caches packages.
+   6. When the maintainer says it's good: tag `v0.6.0`, put `0.6.0-1` in `berserkarch-testing`, check it on the VM, then run `promote berserk core`, which moves that same signed package to core.
+4. **Tooling this needs first**, done on the main machine before the first pre-release. The TODO has it as "App pre-releases", on hold until the next new package, which is this one.
+   - `release-app --testing`: tags the pre-release and publishes to `berserkarch-testing`. Today the script only knows `main` and core. It also needs a way to put the final version in testing for `promote`, and the changelog steps that `promote` doesn't do.
+   - berserk's `release.yml` has to mark `-rc` tags as pre-releases. Today every tag becomes GitHub's "latest" release, which `berserk self-update` downloads on systems without the package.
+   - The PKGBUILD has to turn `0.6.0rc1` into the tag `v0.6.0-rc1`.
+5. `cargo-update` and the `PATH` line in `berserk-user-config` go in with 0.7.0. `promote` wants everything on `berserk-core-src`'s `testing` branch promoted together, so both packages move at once.
+6. The phase 4 catalog goes on a `testing` branch of `berserk-repo`. On the VM: `sudo git -C /usr/share/berserk checkout testing`; `berserk sync` then follows that branch. It's merged into `main`, which every user syncs, only after 0.8.0 is in core.
+7. Commits, pushes and releases happen only when the maintainer says so.
+
+**On installed systems:** everything arrives through `pacman -Syu` and `berserk update`, with no reinstall. Until 0.7.0, the `berserk update` that brings a new berserk still finishes with the old one, so new behaviour starts with the next run. From 0.7.0 on, item 15 takes care of that and catalog changes arrive on their own; before that, only `berserk sync` brings them. Someone still on 0.5.0 who syncs the phase 4 catalog gets "no asset matching" errors until they update berserk.
+
+## Open questions
+
+1. **Which tools that are behind in pacman do we compile?** hydra (9.7, upstream 9.9), hcxtools and hcxdumptool (8.0.0, 8.1.1), yara (4.5.8, 4.6.0), radare2 (6.2.2, 6.2.6) and bulk-extractor (an old build, 2.2.0). The first four release only source code for Linux. radare2 also has an amd64 `.deb` and bulk-extractor a `.snap`, which might run on Arch if unpacked (untested). Suggestion: compile hcxtools and hcxdumptool with `custom` steps into `/usr/local`, keep both on the same version, and leave the rest on pacman. With `repo` set they update themselves (item 13). john and steghide still need comparing.
+
+## Progress notes
+
+None yet.
