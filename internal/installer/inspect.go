@@ -46,7 +46,7 @@ func Inspect(tool registry.Tool, opts Options) (state.Entry, error) {
 		e.Package = npmName(tool)
 		e.Version, bins, err = npmInstalled(e.Package)
 	case "binary":
-		e.Package, bins = tool.Repo, []string{tool.Name}
+		e.Package, bins = tool.Repo, binaryBins(tool)
 	case "git":
 		e.Package = tool.Repo
 		for _, script := range tool.EntryScripts {

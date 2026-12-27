@@ -53,7 +53,9 @@ func Remove(tool registry.Tool, recorded state.Entry, opts Options) error {
 		return npmRemove(e.Package)
 	case "binary":
 		if len(e.Bins) == 0 {
-			e.Bins = []string{filepath.Join(opts.InstallDir, tool.Name)}
+			for _, bin := range binaryBins(tool) {
+				e.Bins = append(e.Bins, filepath.Join(opts.InstallDir, bin))
+			}
 		}
 		return removeFiles(e.Bins)
 	case "system":

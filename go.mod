@@ -3,8 +3,10 @@ module github.com/thehackersbrain/berserk
 go 1.26
 
 require (
+	github.com/klauspost/compress v1.21.0
 	github.com/pterm/pterm v0.12.83
 	github.com/spf13/cobra v1.10.2
+	github.com/ulikunitz/xz v0.5.18
 	golang.org/x/term v0.40.0
 	gopkg.in/yaml.v3 v3.0.1
 )

@@ -91,7 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
 
 Rule for every item below: write the test, see it fail, fix it, and commit both together so `main` always passes.
 
@@ -147,7 +146,7 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 
 ## Phase 3: what the new catalog needs (0.8.0)
 
-- [ ] **20. Binary installer.** It becomes the main backend, so it has to handle what upstreams really publish.
+- [x] **20. Binary installer.** It becomes the main backend, so it has to handle what upstreams really publish.
   - Extract `.tar.xz`, `.tar.bz2`, `.tar.zst` and single-file `.gz` (chisel). Today these are saved as if they were the program.
   - Allow `*` in `asset_pattern`, for names with a version in the middle. Without a `*` it still matches any part of the name, as today.
   - Extract each of `bins`, not just one file (frp has `frpc` and `frps`).
@@ -254,3 +253,5 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - git (item 17): **`/opt/berserk/bin` in `berserk-user-config`'s zshrc is still to do on the main machine.** `berserk install` finishes a clone that an older berserk left half done, and refuses to touch a folder there that isn't a clone of the tool's repo.
 - Batches (item 19): the limit of 4 covers the full update as well, where all backends used to start at once. The full update asks for the password before `pacman -Syu`, so the same loop keeps it for the tools. `parallel: false` still only applies to installs and named updates; the full update's backends run side by side either way.
 - Phase 2's "Done when" list passed on the VM on 2026-12-27 with 0.7.0rc1: all nine backends installed, updated and removed a real tool; a clone set back one commit, a pipx tool with an older recorded commit, and a binary and a custom tool with an older recorded version were all brought up to date by one `berserk update`; and after a 335-second step sudo still worked without asking, while a control without berserk had forgotten the password. Older versions were simulated in the state file, not waited for. AUR updates and a real berserk upgrade in the middle of an update ran only on the fake system.
+- Binary (item 20): `bins` now decides which files are taken from an archive and what they are called; without it, one named like the tool. This replaces the earlier note that a `binary` tool can only be installed under its catalog name. An `asset_pattern` with a `*` has to match the whole name. `.deb`, `.rpm`, `.apk` and other packages are never picked. In an archive an executable wins over a completion script of the same name. The new programs are unpacked first and then moved into place, so a bad release leaves the old ones working.
+- For phase 4, these installed and ran for real: `chisel_*_linux_amd64.gz`, `frp_*_linux_amd64.tar.gz` (frpc, frps), `ligolo-ng_proxy_*_linux_amd64.tar.gz` (proxy), `x86_64-linux-rustscan.tar.gz`, `gospider_*_linux_x86_64.zip`, `dalfox-*-linux-x86_64-musl.tar.gz`, `cloudfox-linux-amd64.zip`, `amass_linux_amd64.tar.gz`, `bloodhound-cli-linux-amd64.tar.gz` (bloodhound-cli), `rusthound-ce-Linux-gnu-x86_64.tar.gz`, `kerbrute_linux_amd64`, `pretender_Linux_x86_64.tar.gz`, `waybackurls-linux-amd64`, `x86_64-linux-feroxbuster.tar.gz`, `naabu_*_linux_amd64.zip`.

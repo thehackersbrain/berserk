@@ -1,15 +1,13 @@
 package installer
 
 import (
-	"archive/tar"
-	"archive/zip"
-	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -106,7 +104,7 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	// Defer Close so the FD doesn't leak on early-return error paths
 	// (NewRequest err, non-200 download). The explicit Close after
 	// io.Copy below is still needed because we have to flush before
-	// extractTarGz/extractZip/moveFile reads the file back.
+	// unpack reads the file back.
 	defer tmp.Close() //nolint:errcheck
 	defer os.Remove(tmpPath)
 
@@ -135,61 +133,46 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	// Capture the close error — ENOSPC and late flush failures only surface
 	// here, not from io.Copy (which returns once the user-space write loop
 	// finishes). Without this, a full disk produced a truncated tmp file
-	// that extractTarGz happily read as a valid archive header.
+	// that unpack happily read as a valid archive header.
 	if err := tmp.Close(); err != nil {
 		return "", fmt.Errorf("flushing download: %w", err)
 	}
 
-	finalDest := filepath.Join(installDir, tool.Name)
-
-	// If we can't write to installDir, stage the binary in a writable temp
-	// location and use `sudo install` to place it. This keeps things simple
-	// for the common /usr/local/bin case.
-	stagingDest := finalDest
-	needsSudo := !canWrite(installDir)
+	// Unpack everything before touching what's installed. Next to its
+	// destination, a file can be moved there in one step, also over a program
+	// that's running. In root's folder, `sudo install` does the same.
+	needsSudo, stagingIn := !canWrite(installDir), ""
 	if !needsSudo {
 		if err := os.MkdirAll(installDir, 0o755); err != nil {
 			return "", err
 		}
+		stagingIn = installDir
 	}
-	if needsSudo {
-		staging, err := os.CreateTemp("", "berserk-staged-"+tool.Name+"-*")
+	staging, err := os.MkdirTemp(stagingIn, ".berserk-"+tool.Name+"-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(staging)
+
+	bins := binaryBins(tool)
+	if err := unpack(tmpPath, assetName, bins, staging); err != nil {
+		return "", fmt.Errorf("extracting %s: %w", assetName, err)
+	}
+	for _, bin := range bins {
+		from, to := filepath.Join(staging, bin), filepath.Join(installDir, bin)
+		if needsSudo {
+			err = runCmd("sudo", "install", "-D", "-m", "0755", from, to)
+		} else {
+			err = os.Rename(from, to)
+		}
 		if err != nil {
-			return "", err
-		}
-		staging.Close()
-		stagingDest = staging.Name()
-		defer os.Remove(stagingDest)
-	}
-
-	switch {
-	case strings.HasSuffix(assetName, ".tar.gz") || strings.HasSuffix(assetName, ".tgz"):
-		if err := extractTarGz(tmpPath, tool.Name, stagingDest); err != nil {
-			return "", fmt.Errorf("extracting %s: %w", assetName, err)
-		}
-	case strings.HasSuffix(assetName, ".zip"):
-		if err := extractZip(tmpPath, tool.Name, stagingDest); err != nil {
-			return "", fmt.Errorf("extracting %s: %w", assetName, err)
-		}
-	default:
-		if err := moveFile(tmpPath, stagingDest); err != nil {
-			return "", err
-		}
-	}
-
-	if err := os.Chmod(stagingDest, 0o755); err != nil {
-		return "", fmt.Errorf("chmod %s: %w", stagingDest, err)
-	}
-
-	if needsSudo {
-		if err := runCmd("sudo", "install", "-D", "-m", "0755", stagingDest, finalDest); err != nil {
 			return "", err
 		}
 	}
 	return release.Tag, nil
 }
 
-// pickAsset scores every asset whose name contains pattern and returns the
+// pickAsset scores every asset whose name fits pattern and returns the
 // best (download URL, name) pair, preferring real binaries / archives over
 // signatures, checksums, source bundles, and provenance files. Returns
 // ("", "") if nothing matches at all.
@@ -197,6 +180,9 @@ func pickAsset(assets []ghAsset, pattern string) (string, string) {
 	skipSuffixes := []string{
 		".sha256", ".sha512", ".sha1", ".md5", ".asc", ".sig", ".pem",
 		".pub", ".cert", ".intoto.jsonl", ".sbom", ".sbom.json", ".prov",
+		".sha256sum", ".sha512sum", ".minisig", ".sigstore", ".sigstore.json",
+		// Packages berserk doesn't unpack.
+		".deb", ".rpm", ".apk", ".snap", ".flatpak", ".7z", ".rar",
 	}
 	skipPatterns := []string{
 		"-checksums", ".checksums", "checksums.txt", "SHA256SUMS",
@@ -204,8 +190,9 @@ func pickAsset(assets []ghAsset, pattern string) (string, string) {
 	}
 
 	preferredSuffixes := []string{
-		".tar.gz", ".tgz", ".zip", ".tar.xz", ".tar.bz2", ".tar.zst",
+		".tar.gz", ".tgz", ".zip", ".tar.xz", ".txz", ".tar.bz2", ".tar.zst",
 	}
+	matches := assetMatcher(pattern)
 
 	type candidate struct {
 		url, name string
@@ -215,7 +202,7 @@ func pickAsset(assets []ghAsset, pattern string) (string, string) {
 	best.score = -1
 
 	for _, a := range assets {
-		if !strings.Contains(a.Name, pattern) {
+		if !matches(a.Name) {
 			continue
 		}
 
@@ -256,122 +243,24 @@ func pickAsset(assets []ghAsset, pattern string) (string, string) {
 	return best.url, best.name
 }
 
-// extractTarGz finds the first file named `binaryName` inside a .tar.gz and
-// writes it to dest. If no exact match, it picks the first regular file.
-//
-//nolint:errcheck
-func extractTarGz(archivePath, binaryName, dest string) error {
-	f, err := os.Open(archivePath)
-	if err != nil {
-		return err
+// binaryBins is what to install from a release: the commands in `bins`, or else
+// the one named like the tool.
+func binaryBins(tool registry.Tool) []string {
+	if len(tool.Bins) > 0 {
+		return tool.Bins
 	}
-	defer f.Close()
-
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
-	return extractFromTar(tr, binaryName, dest)
+	return []string{tool.Name}
 }
 
-func extractFromTar(tr *tar.Reader, binaryName, dest string) error {
-	var firstEntry string
-
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if hdr.Typeflag != tar.TypeReg {
-			continue
-		}
-		base := filepath.Base(hdr.Name)
-		if base == binaryName || strings.TrimSuffix(base, ".exe") == binaryName {
-			return writeTarEntry(tr, dest)
-		}
-		if firstEntry == "" {
-			firstEntry = hdr.Name
-		}
+// assetMatcher returns whether an asset's name fits the pattern. One with a *
+// has to fit the whole name, any other can be a part of it.
+func assetMatcher(pattern string) func(name string) bool {
+	if !strings.Contains(pattern, "*") {
+		return func(name string) bool { return strings.Contains(name, pattern) }
 	}
-	if firstEntry != "" {
-		return fmt.Errorf("binary %q not found in archive (first entry: %s)", binaryName, firstEntry)
+	parts := strings.Split(pattern, "*")
+	for i := range parts {
+		parts[i] = regexp.QuoteMeta(parts[i])
 	}
-	return fmt.Errorf("binary %q not found in archive", binaryName)
-}
-
-// writeTarEntry copies r into dest. The deferred Close error is captured
-// because that's where ENOSPC and other late write failures actually
-// surface — io.Copy returns success for buffered bytes, and the final
-// flush only happens in Close. Without this, a full disk would silently
-// produce a truncated binary that downstream code happily marks installed.
-func writeTarEntry(r io.Reader, dest string) (err error) {
-	out, err := os.Create(dest)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := out.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("closing %s: %w", dest, cerr)
-		}
-	}()
-	_, err = io.Copy(out, r)
-	return err
-}
-
-//nolint:errcheck
-func extractZip(archivePath, binaryName, dest string) error {
-	r, err := zip.OpenReader(archivePath)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-
-	for _, f := range r.File {
-		base := filepath.Base(f.Name)
-		if base == binaryName || strings.TrimSuffix(base, ".exe") == binaryName {
-			rc, err := f.Open()
-			if err != nil {
-				return err
-			}
-			defer rc.Close()
-			return writeTarEntry(rc, dest)
-		}
-	}
-	return fmt.Errorf("binary %q not found in zip archive", binaryName)
-}
-
-func moveFile(src, dst string) error {
-	if err := os.Rename(src, dst); err == nil {
-		return nil
-	}
-	return copyFile(src, dst)
-}
-
-// copyFile mirrors writeTarEntry's Close-error handling. See its comment
-// for why the deferred Close is captured rather than silently dropped.
-func copyFile(src, dst string) (err error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close() //nolint:errcheck
-
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := out.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("closing %s: %w", dst, cerr)
-		}
-	}()
-
-	_, err = io.Copy(out, in)
-	return err
+	return regexp.MustCompile("^" + strings.Join(parts, ".*") + "$").MatchString
 }
