@@ -60,6 +60,8 @@ func NeedsRoot(tool registry.Tool, opts Options) bool {
 		return true
 	case "binary":
 		return !canWrite(opts.InstallDir)
+	case "git":
+		return !canWrite(GitInstallDir)
 	case "npm": // a copy left in /usr by an old berserk
 		return opts.Installed && npmHas(SystemPrefix, npmName(tool))
 	case "custom":

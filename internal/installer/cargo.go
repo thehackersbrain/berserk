@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/thehackersbrain/berserk/internal/registry"
@@ -30,7 +31,26 @@ func CargoReinstall(tool registry.Tool) error {
 	return runCmd("cargo", "install", "--force", cargoSpec(tool))
 }
 
-func UpdateCargo() error {
-	// cargo-update crate provides install-update
-	return runCmd("cargo", "install-update", "-a")
+// UpdateCargo updates everything cargo installed. That takes cargo-update;
+// without it, only the given tools: `cargo install` builds a crate again when
+// there's a newer version.
+func UpdateCargo(tools []registry.Tool) error {
+	if HasCargoUpdate() {
+		return runCmd("cargo", "install-update", "-a")
+	}
+	var errs []error
+	for _, t := range tools {
+		errs = append(errs, Cargo(t))
+	}
+	return errors.Join(errs...)
+}
+
+// HasCargoUpdate looks for cargo-update's command, also where only cargo itself
+// would find it.
+func HasCargoUpdate() bool {
+	dirs := pathDirs()
+	if own, err := binDirs(registry.Tool{Installer: "cargo"}, "", nil); err == nil {
+		dirs = append(dirs, own...)
+	}
+	return len(findBins("cargo-install-update", dirs)) > 0
 }

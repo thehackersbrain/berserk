@@ -482,6 +482,12 @@ git)
       unexpected "unknown option"
     fi
     ;;
+  remote)
+    inside "$dir"
+    [[ $* == "remote get-url origin" ]] || unexpected "unknown option"
+    read -r url _ 2>/dev/null <"$dir/.git/origin" || die 128 "fatal: not a git repository"
+    echo "$url"
+    ;;
   diff)
     inside "$dir"
     [[ $* == "diff --quiet HEAD -- config.yaml" ]] || unexpected "unknown option"
@@ -551,6 +557,7 @@ pacman)
     done
     for p in ${names[@]+"${names[@]}"}; do
       lookup "${p##*/}" "${p##*/}"
+      [[ $p != cargo-update ]] || bins=(cargo-install-update)
       put_bins "$FAKE/usr/bin"
       record pacman "${p##*/}"
     done

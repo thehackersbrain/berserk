@@ -91,8 +91,6 @@ No release of its own; done in the same session as phase 1. Coverage today is 11
 
 | What happens | Item |
 |---|---|
-| the full update fails when `cargo-update` is missing, even without cargo tools | 16 |
-| git: after a failed venv setup, every retry says "already cloned" | 17 |
 | a tool named twice, or by name and alias, is installed twice | 18 |
 | binary: a `.tar.xz` is saved as if it were the program, and counts as installed | 20 |
 
@@ -138,8 +136,8 @@ Rule for every item below: write the test, see it fail, fix it, and commit both 
 - [x] **15. `berserk update` syncs the catalog** after pacman and the AUR and before the tools, then reloads it. `--tools` syncs too. If the pull fails, warn and carry on with the catalog that's there.
   - If the pacman step replaced berserk itself, start the new one for the remaining steps. Otherwise the old berserk would read a catalog meant for the new one.
   - Read `~/.config/berserk/config.yaml` on top of `/usr/share/berserk/config.yaml`: a key set in the user's file wins, and `GITHUB_TOKEN` in the environment still wins over both. The catalog's git repo tracks the system file, so a user's edit there blocks the pull once upstream changes it too. Point the README at the user's file, and when a pull fails because the system file was edited, say to move the settings. `cmd/docker.go:42` reads `docker_data_dir` from the system file on its own, so it has to follow the same rule.
-- [ ] **16. cargo updates work out of the box.** Add `cargo-update` to `depends` in the PKGBUILD. `doctor` installs it with pacman if it's missing, instead of building it with `cargo install`.
-- [ ] **17. git tools can be retried, and found.** A failed venv setup leaves the clone behind, and the next try says "already cloned". Remove what was created on failure, and create `/opt/berserk` when it's needed instead of relying on `doctor`.
+- [x] **16. cargo updates work out of the box.** Add `cargo-update` to `depends` in the PKGBUILD. `doctor` installs it with pacman if it's missing, instead of building it with `cargo install`.
+- [x] **17. git tools can be retried, and found.** A failed venv setup leaves the clone behind, and the next try says "already cloned". Remove what was created on failure, and create `/opt/berserk` when it's needed instead of relying on `doctor`.
   - Add `/opt/berserk/bin` to `PATH` in `berserk-user-config`'s zshrc, next to the other tool directories. Today only `doctor` adds it.
 - [ ] **18. No double installs** [ran]. `berserk install netexec nxc` installs the same tool twice. Dedupe after resolving aliases.
 - [ ] **19. Parallel installs behave.** `install --all` starts 120 installs at once. Run at most 4 at a time. Run custom scripts one by one, because they share the terminal, and npm and gem one at a time each, because each shares one folder.
@@ -253,3 +251,5 @@ All found by comparing the entries with their upstreams [ran]. Reaches users onl
 - GitHub answers 401 for a missing repo over git, so `git ls-remote` asks for a login; berserk turns that off with `GIT_TERMINAL_PROMPT=0`.
 - pipx (item 14): tools from git are left out of `upgrade-all` with `--skip` and reinstalled when the repo's HEAD moved. The reinstalls run after `upgrade-all`, not alongside, because it reads every venv, skipped ones too.
 - Sync (item 15): berserk compares the catalog's commit with GitHub's first, so sudo is needed only when there's something new. git refuses to read root's repo as a user unless it gets `-c safe.directory=...`. The new berserk is started with plain `update --tools`, so later versions have to keep understanding that. The user's config applies only to `/usr/share/berserk`, not to a directory given with `--config`. An `install_dir` that doesn't exist yet is created; before, that failed.
+- cargo (item 16): **the PKGBUILD's `cargo-update` dependency is still to do on the main machine.** Until then the full update works without it: berserk updates its own cargo tools with `cargo install <crate>`, which rebuilds only when there's a newer version.
+- git (item 17): **`/opt/berserk/bin` in `berserk-user-config`'s zshrc is still to do on the main machine.** `berserk install` finishes a clone that an older berserk left half done, and refuses to touch a folder there that isn't a clone of the tool's repo.

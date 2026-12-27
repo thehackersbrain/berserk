@@ -115,7 +115,7 @@ Global flags that aren't in `config.yaml`:
 ## Quick start
 
 ```bash
-berserk doctor                 # verify backends, fix PATH, create /opt/berserk for git-installer repos
+berserk doctor                 # verify backends, fix PATH, set up /opt/berserk for git tools
 berserk sync                   # fetch the latest curated tools catalog
 berserk list                   # browse the curated tools
 berserk list -d                # browse the Docker container catalog
@@ -249,7 +249,7 @@ For repos that are bare Python scripts rather than installable packages, set `en
   # pip_deps: [minikerberos, impacket]   # additive on top of requirements.txt
 ```
 
-Each script gets its own shim: `gettgtpkinit.py` → `/opt/berserk/bin/gettgtpkinit`. `berserk doctor` creates `/opt/berserk/bin` and adds it to `PATH`. On `berserk update <name>`, deps are refreshed inside the existing venv. On `berserk remove <name>`, the clone, venv, and all shims are removed.
+Each script gets its own shim: `gettgtpkinit.py` → `/opt/berserk/bin/gettgtpkinit`. `berserk doctor` adds `/opt/berserk/bin` to `PATH`. On `berserk update <name>`, deps are refreshed inside the existing venv. On `berserk remove <name>`, the clone, venv, and all shims are removed.
 
 #### npm tools
 
@@ -369,7 +369,7 @@ Only step 5 needs a catalog. If berserk can't use it, because it's missing, brok
 `berserk update --tools` runs only steps 4 and 5. Step 5 runs every backend updater in parallel:
 
 - `pipx upgrade-all`
-- `cargo install-update -a` (requires the `cargo-install-update` crate; `berserk doctor` will install it)
+- `cargo install-update -a`, from the `cargo-update` package. Without it, only berserk's own cargo tools are updated
 - `gem update --user-install <pkg>` for every gem-installed tool tracked in state
 - `npm install -g --prefix ~/.local <pkg>` for every npm-installed tool tracked in state. A copy that berserk 0.5.0 or older put in `/usr` is removed once the new one is installed, unless it belongs to a pacman package
 - `go install <pkg>@latest` for every go-installed tool tracked in state

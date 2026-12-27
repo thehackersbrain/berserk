@@ -132,3 +132,25 @@ func TestUpdateBringsBackADeletedGem(t *testing.T) {
 		}
 	}
 }
+
+// cargo-update is a separate package. Without it, cargo itself can still update
+// berserk's tools, just not everything the user has.
+func TestUpdateWithoutCargoUpdate(t *testing.T) {
+	t.Run("no cargo tools", func(t *testing.T) {
+		s, cfg := updateSystemForTest(t)
+		wantCode(t, s.run(cfg, "update", "--tools"), 0)
+		s.wantChanges("pipx upgrade-all")
+	})
+	t.Run("with one", func(t *testing.T) {
+		s, cfg := updateSystemForTest(t)
+		wantCode(t, s.run(cfg, "install", "scan"), 0)
+		s.set("latest", "scan 2.0.0")
+		s.clear("log")
+		wantCode(t, s.run(cfg, "update", "--backend", "cargo"), 0)
+		s.wantChanges("cargo install scan")
+		mustContain(t, s.sh("scan"), "2.0.0")
+		if v := s.entry("scan").Version; v != "2.0.0" {
+			t.Errorf("recorded %s", v)
+		}
+	})
+}

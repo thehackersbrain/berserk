@@ -320,7 +320,11 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 
 	for _, b := range []backendFn{
 		{"pipx", func() error { return installer.UpdatePipx(pipxFromGit(reg, st)) }},
-		{"cargo", installer.UpdateCargo},
+		{"cargo", func() error {
+			return installer.UpdateCargo(slices.DeleteFunc(slices.Clone(reg.Tools), func(t registry.Tool) bool {
+				return t.Installer != "cargo" || !installedByBerserk(t, st) || filled[t.Name]
+			}))
+		}},
 	} {
 		if !want(b.name) {
 			continue

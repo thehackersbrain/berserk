@@ -81,12 +81,13 @@ func TestDoctorSetsUpWhatsMissing(t *testing.T) {
 	if err := os.Remove(optDir); err != nil {
 		t.Fatal(err)
 	}
-	wantCode(t, s.run(catalog(t, nil), "doctor"), 0)
+	s.set("repo-packages", "cargo-update")
+	wantCode(t, s.run(catalog(t, nil), "doctor", "-y"), 0)
 	if fi, err := os.Stat(optDir + "/bin"); err != nil || !fi.IsDir() {
 		t.Errorf("%s/bin wasn't created: %v", optDir, err)
 	}
 	log := strings.Join(s.changes(), "\n")
-	for _, want := range []string{"pipx upgrade-shared", "cargo install cargo-update", "sudo mkdir -p " + optDir, "sudo chown "} {
+	for _, want := range []string{"pipx upgrade-shared", "sudo pacman -S --needed --noconfirm cargo-update"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("didn't run %q:\n%s", want, log)
 		}
@@ -95,7 +96,7 @@ func TestDoctorSetsUpWhatsMissing(t *testing.T) {
 
 	wantCode(t, s.run(catalog(t, nil), "doctor"), 0)
 	log = strings.Join(s.changes(), "\n")
-	if strings.Contains(log, "cargo install") || strings.Contains(log, "sudo") {
+	if strings.Contains(log, "cargo-update") || strings.Contains(log, "sudo") {
 		t.Errorf("set up again:\n%s", log)
 	}
 }
