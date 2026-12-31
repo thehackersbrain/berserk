@@ -160,15 +160,25 @@ func finished(tool registry.Tool, opts Options, from Upstream) (state.Entry, err
 	if tool.Installer != "binary" || len(e.Bins) == 0 {
 		return e, nil
 	}
+	if hasEnv(tool) {
+		for _, b := range e.Bins {
+			if p := programPath(tool, b); exists(p) {
+				e.Programs = append(e.Programs, p)
+			}
+		}
+	}
 	// Last, because the old copy's remove_steps may delete the same files.
 	var menuErr error
-	if len(e.Bins) == 1 && isAppImage(e.Bins[0]) {
-		if e.Files, menuErr = AddMenu(e.Bins[0]); menuErr != nil {
+	if len(e.Bins) == 1 && isAppImage(appImageOf(e)) {
+		if e.Files, menuErr = AddMenu(e); menuErr != nil {
 			fmt.Fprintf(os.Stderr, "  %s: installed, but without its menu entry: %v\n", tool.Name, menuErr)
 		}
 	}
 	if !opts.installed(tool) {
 		return e, nil
+	}
+	if err := removePrograms(opts.Recorded.Programs, e.Programs); err != nil {
+		return e, fmt.Errorf("updated, but its old program is still there: %w", err)
 	}
 	if menuErr != nil {
 		e.Files = opts.Recorded.Files // they still start it

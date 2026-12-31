@@ -121,6 +121,12 @@ func replace(tool registry.Tool, opts Options) (from Upstream, err error) {
 		}
 	}
 
+	before := map[string]os.FileInfo{}
+	for _, f := range recorded.Files {
+		if info, err := os.Lstat(f); err == nil {
+			before[f] = info
+		}
+	}
 	if from, err = install(tool, opts); err == nil {
 		_, err = CheckBins(tool, opts.InstallDir)
 	}
@@ -139,6 +145,15 @@ func replace(tool registry.Tool, opts Options) (from Upstream, err error) {
 			return from, nil
 		}
 	}
+
+	// A menu entry that the new install wrote again is its own now.
+	recorded.Files = slices.DeleteFunc(slices.Clone(recorded.Files), func(f string) bool {
+		was, now := before[f], os.FileInfo(nil)
+		if info, err := os.Lstat(f); err == nil {
+			now = info
+		}
+		return was == nil || now == nil || !os.SameFile(was, now) || !was.ModTime().Equal(now.ModTime())
+	})
 
 	// Swap them for the removal.
 	var replaced []string

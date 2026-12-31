@@ -304,6 +304,9 @@ func TestCustomToAppImage(t *testing.T) {
 	if s.exists(iconFile) {
 		t.Error("the icon is still there")
 	}
+	if strings.TrimSpace(s.read(menuFile)) != "old" {
+		t.Error("the custom steps' own menu entry is gone")
+	}
 }
 
 // A slow download goes on as long as something arrives; one that stops doesn't.

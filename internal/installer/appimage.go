@@ -39,18 +39,26 @@ func isAppImage(file string) bool {
 // LacksMenu reports whether a recorded tool is an AppImage without files for the
 // menu. berserk 0.8 didn't install them.
 func LacksMenu(tool registry.Tool, e state.Entry) bool {
-	return tool.Installer == "binary" && SameWay(e, tool) && len(e.Files) == 0 && len(e.Bins) == 1 && isAppImage(e.Bins[0])
+	return tool.Installer == "binary" && SameWay(e, tool) && len(e.Files) == 0 && len(e.Bins) == 1 && isAppImage(appImageOf(e))
 }
 
-// AddMenu installs the menu entry and icons that an AppImage brings, and returns
-// their paths: none if it has no menu entry.
-func AddMenu(bin string) ([]string, error) {
+// appImageOf is where the program of a tool with one command is.
+func appImageOf(e state.Entry) string {
+	if len(e.Programs) > 0 {
+		return e.Programs[0]
+	}
+	return e.Bins[0]
+}
+
+// AddMenu installs the menu entry and icons that a tool's AppImage brings, and
+// returns their paths: none if it has no menu entry.
+func AddMenu(e state.Entry) ([]string, error) {
 	tmp, err := os.MkdirTemp("", "berserk-menu-*")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp) //nolint:errcheck
-	image, err := newAppDir(bin, tmp)
+	image, err := newAppDir(e, tmp)
 	if err != nil {
 		return nil, err
 	}
@@ -111,14 +119,15 @@ func refreshMenu() {
 
 // appDir is what was unpacked from an AppImage so far.
 type appDir struct {
-	bin  string
-	tmp  string // where it unpacks to
-	root string // tmp/squashfs-root
+	image string // the AppImage
+	bin   string // the command that starts it
+	tmp   string // where it unpacks to
+	root  string // tmp/squashfs-root
 }
 
-func newAppDir(bin, tmp string) (appDir, error) {
+func newAppDir(e state.Entry, tmp string) (appDir, error) {
 	tmp, err := filepath.EvalSymlinks(tmp) // file compares paths with it
-	return appDir{bin: bin, tmp: tmp, root: filepath.Join(tmp, "squashfs-root")}, err
+	return appDir{image: appImageOf(e), bin: e.Bins[0], tmp: tmp, root: filepath.Join(tmp, "squashfs-root")}, err
 }
 
 // unpack has the AppImage unpack the files that fit pattern. It does that
@@ -126,7 +135,7 @@ func newAppDir(bin, tmp string) (appDir, error) {
 func (a appDir) unpack(pattern string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, a.bin, "--appimage-extract", pattern)
+	cmd := exec.CommandContext(ctx, a.image, "--appimage-extract", pattern)
 	cmd.Dir = a.tmp
 	cmd.WaitDelay = time.Second
 	if out, err := cmd.CombinedOutput(); err != nil {

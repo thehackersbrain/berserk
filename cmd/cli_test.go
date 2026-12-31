@@ -72,6 +72,7 @@ func buildFor(dir, bin, osRelease string) {
 		"-X " + pkg + "/installer.sudoRefresh=100ms",
 		"-X " + pkg + "/installer.RootBinDir=" + usrDir + "/local/bin",
 		"-X " + pkg + "/installer.ShareDir=" + usrDir + "/local/share",
+		"-X " + pkg + "/installer.ProgramDir=" + usrDir + "/local/lib/berserk",
 		"-X " + pkg + "/installer.downloadStall=2s",
 		"-X github.com/thehackersbrain/berserk/cmd.defaultConfigDir=" + optDir + "/.catalog",
 	}, " ")

@@ -162,7 +162,7 @@ sudo)
   dir=${dir%/*}
   # `install -D` makes the folders that are missing.
   while [[ $1 == install && $dir == */* && ! -e $dir ]]; do dir=${dir%/*}; done
-  if [[ ($1 == install || $1 == rm || $1 == ln || $1 == mv) && -d $dir && ! -w $dir ]]; then
+  if [[ ($1 == install || $1 == rm || $1 == rmdir || $1 == ln || $1 == mv) && -d $dir && ! -w $dir ]]; then
     # Root can write to a read-only folder.
     chmod u+w "$dir" && "$@"
     code=$?

@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -57,6 +58,12 @@ type Tool struct {
 	// Root says the tool is run with sudo, which doesn't look in the home
 	// directory: its Bins get links in /usr/local/bin.
 	Root bool `yaml:"root"`
+
+	// Env has variables that the tool's commands always start with, and VMEnv
+	// those they need only in a virtual machine. Only for binary tools: berserk
+	// installs a script that sets them. One the user has set wins.
+	Env   map[string]string `yaml:"env"`
+	VMEnv map[string]string `yaml:"vm_env"`
 
 	// Source is a second way to install the tool, by compiling upstream's
 	// newest commit: `berserk install --source`. See FromSource.
@@ -307,6 +314,8 @@ func (t Tool) installerProblems(ctx string) (errs []string) {
 	return errs
 }
 
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func (r *Registry) Validate() error {
 	var errs []string
 
@@ -370,6 +379,15 @@ func (r *Registry) Validate() error {
 
 		if t.Root && len(t.Bins) == 0 {
 			errs = append(errs, fmt.Sprintf("%s: 'root' needs 'bins', the commands to link", ctx))
+		}
+
+		// They end up in a script.
+		for _, env := range []map[string]string{t.Env, t.VMEnv} {
+			for name := range env {
+				if !envName.MatchString(name) {
+					errs = append(errs, fmt.Sprintf("%s: %q can't be the name of a variable", ctx, name))
+				}
+			}
 		}
 
 		errs = append(errs, t.installerProblems(ctx)...)

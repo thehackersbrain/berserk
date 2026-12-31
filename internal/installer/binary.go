@@ -144,6 +144,14 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	}
 	for _, bin := range bins {
 		from, to := filepath.Join(staging, bin), filepath.Join(installDir, bin)
+		if hasEnv(tool) {
+			if err := putProgram(from, programPath(tool, bin)); err != nil {
+				return "", err
+			}
+			if err := os.WriteFile(from, []byte(startScript(tool, bin)), 0o755); err != nil {
+				return "", err
+			}
+		}
 		if needsSudo {
 			err = runCmd("sudo", "install", "-D", "-m", "0755", from, to)
 		} else {

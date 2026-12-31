@@ -287,6 +287,19 @@ AppImages work the same way:
 
 The AppImage is installed as one file, named after the command. berserk also takes the menu entry and icons out of it, puts them in `/usr/local/share`, and removes them with the tool. If a release has AppImages for several architectures, name the right one in the pattern (`"*x86_64.AppImage"`). Most AppImages need `fuse3` to start; older ones need `fuse2`.
 
+`env` has variables the tool always starts with, and `vm_env` those it needs only in a virtual machine:
+
+```yaml
+- name: en-croissant
+  installer: binary
+  repo: franciscoBSalgueiro/en-croissant
+  asset_pattern: "*_amd64.AppImage"
+  vm_env:
+    WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+```
+
+The command is then a small script that sets them and starts the program, which is in `/usr/local/lib/berserk`. A variable the user has set already stays as it is. When they change in the catalog, `berserk update` applies that without a new download. Only `binary` tools can have them; for others they're ignored.
+
 #### npm tools
 
 npm tools are installed in `~/.local`, without root, so they stay out of pacman's `/usr`. Their install scripts always run: npm 12 skips them by default, which leaves some tools without parts they need.

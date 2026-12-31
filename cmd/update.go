@@ -288,7 +288,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		if want(t.Installer) && installedByBerserk(t, st) && installer.NeedsRootToLink(t, recordedFor(t, st)) {
 			mayNeedRoot = append(mayNeedRoot, t)
 		}
-		if want(t.Installer) && installer.LacksMenu(t, recordedFor(t, st)) {
+		if e := recordedFor(t, st); want(t.Installer) && (installer.LacksMenu(t, e) || installer.EnvChanged(t, e)) {
 			mayNeedRoot = append(mayNeedRoot, t)
 		}
 		if t.Installer == "npm" && want("npm") {
@@ -496,7 +496,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 
 	wg.Wait()
 
-	// Links for sudo and menu entries, for the tools that updateAll didn't see to.
+	// Links for sudo, variables and menu entries, for the tools that updateAll didn't see to.
 	for _, t := range slices.Concat(outdated, outdatedPipx) {
 		filled[t.Name] = true
 	}
@@ -514,8 +514,19 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 			e.Links = links
 			record(t, e, st)
 		}
+		if installer.EnvChanged(t, e) {
+			now, err := installer.ApplyEnv(t, e)
+			if err != nil {
+				failed.Add(1)
+				printWarn("%s: changing its variables: %v", t.Name, err)
+				continue
+			}
+			e = now
+			record(t, e, st)
+			printOK("%s starts with the catalog's new variables now", t.Name)
+		}
 		if installer.LacksMenu(t, e) {
-			files, err := installer.AddMenu(e.Bins[0])
+			files, err := installer.AddMenu(e)
 			if err != nil {
 				printWarn("%s has no menu entry: %v", t.Name, err)
 			} else if len(files) > 0 {
@@ -724,8 +735,13 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, all
 		fmt.Printf("[dry-run] would update %s: %s -> %s\n", u.tool.Name, u.from, u.to)
 	}
 	for _, t := range reg.Tools {
-		if want(t.Installer) && installer.LacksMenu(t, recordedFor(t, st)) &&
-			!slices.ContainsFunc(updates, func(u toolUpdate) bool { return u.tool.Name == t.Name }) {
+		if !want(t.Installer) || slices.ContainsFunc(updates, func(u toolUpdate) bool { return u.tool.Name == t.Name }) {
+			continue
+		}
+		if installer.EnvChanged(t, recordedFor(t, st)) {
+			fmt.Printf("[dry-run] would change the variables %s starts with\n", t.Name)
+		}
+		if installer.LacksMenu(t, recordedFor(t, st)) {
 			fmt.Printf("[dry-run] would add %s to the menu\n", t.Name)
 		}
 	}
