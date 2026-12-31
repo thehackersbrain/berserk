@@ -68,7 +68,11 @@ jobs:
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           VERSION="${INPUT_VERSION:-${GITHUB_REF#refs/tags/}}"
-          gh release create "${VERSION}" \
+          # A release candidate must not become GitHub's "latest" release, which
+          # is what `berserk self-update` downloads.
+          PRE=()
+          [[ $VERSION == *-rc* ]] && PRE=(--prerelease --latest=false)
+          gh release create "${VERSION}" "${PRE[@]}" \
             --title "${VERSION}" \
             --generate-notes \
             dist/berserk-*
