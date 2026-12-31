@@ -33,6 +33,7 @@ type fakeGitHub struct {
 	bare     map[string]bool    // repos without releases
 	pages    map[string]string  // other files, by path
 	status   map[string]int     // forced status by path prefix
+	redirect map[string]string  // where a path leads to
 	requests []string           // "<path> <Authorization header>"
 }
 
@@ -49,6 +50,7 @@ func (g *fakeGitHub) reset() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.releases, g.pages, g.status, g.requests = map[string][]asset{}, map[string]string{}, map[string]int{}, nil
+	g.redirect = map[string]string{}
 	g.tags, g.bare = map[string]string{}, map[string]bool{}
 }
 
@@ -95,6 +97,13 @@ func (g *fakeGitHub) answer(prefix string, status int) {
 	g.status[prefix] = status
 }
 
+// moved makes path a redirect to another address.
+func (g *fakeGitHub) moved(path, to string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.redirect[path] = to
+}
+
 // asked returns the requests so far.
 func (g *fakeGitHub) asked() []string {
 	g.mu.Lock()
@@ -114,6 +123,10 @@ func (g *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"message": "made to fail"}`, status)
 			return
 		}
+	}
+	if to := g.redirect[r.URL.Path]; to != "" {
+		http.Redirect(w, r, to, http.StatusFound)
+		return
 	}
 	// The website, as opposed to the API: a redirect to the latest release, or
 	// to the empty list of them.

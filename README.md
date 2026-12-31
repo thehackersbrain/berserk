@@ -273,6 +273,20 @@ berserk downloads one file from the latest GitHub release: the one whose name co
 
 `bins` are the programs to take out of the archive; without it, that's one with the tool's own name. berserk unpacks `.zip`, `.tar` with gzip, xz, bzip2 or zstd, and single programs, compressed or not. It never picks checksums, signatures, or packages such as `.deb`.
 
+AppImages work the same way:
+
+```yaml
+- name: pebear
+  installer: binary
+  repo: hasherezade/pe-bear
+  asset_pattern: "*.AppImage"
+  bins: [pebear]
+  depends:
+    arch: [fuse3]
+```
+
+The AppImage is installed as one file, named after the command. berserk also takes the menu entry and icons out of it, puts them in `/usr/local/share`, and removes them with the tool. If a release has AppImages for several architectures, name the right one in the pattern (`"*x86_64.AppImage"`). Most AppImages need `fuse3` to start; older ones need `fuse2`.
+
 #### npm tools
 
 npm tools are installed in `~/.local`, without root, so they stay out of pacman's `/usr`. Their install scripts always run: npm 12 skips them by default, which leaves some tools without parts they need.

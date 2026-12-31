@@ -157,8 +157,25 @@ func Update(tool registry.Tool, opts Options) (state.Entry, error) {
 // themselves.
 func finished(tool registry.Tool, opts Options, from Upstream) (state.Entry, error) {
 	e := inspected(tool, opts, from)
-	if tool.Installer != "binary" || !opts.installed(tool) || len(e.Bins) == 0 {
+	if tool.Installer != "binary" || len(e.Bins) == 0 {
 		return e, nil
+	}
+	// Last, because the old copy's remove_steps may delete the same files.
+	var menuErr error
+	if len(e.Bins) == 1 && isAppImage(e.Bins[0]) {
+		if e.Files, menuErr = AddMenu(e.Bins[0]); menuErr != nil {
+			fmt.Fprintf(os.Stderr, "  %s: installed, but without its menu entry: %v\n", tool.Name, menuErr)
+		}
+	}
+	if !opts.installed(tool) {
+		return e, nil
+	}
+	if menuErr != nil {
+		e.Files = opts.Recorded.Files // they still start it
+	}
+	old := slices.DeleteFunc(slices.Clone(opts.Recorded.Files), func(f string) bool { return slices.Contains(e.Files, f) })
+	if err := removeMenu(old); err != nil {
+		return e, fmt.Errorf("updated, but its old menu entry is still there: %w", err)
 	}
 	for _, old := range opts.Recorded.Bins {
 		if slices.ContainsFunc(e.Bins, func(b string) bool { return b == old || sameFile(b, old) }) {

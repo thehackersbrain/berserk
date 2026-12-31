@@ -26,6 +26,7 @@ type Entry struct {
 	Package   string   `yaml:"package,omitempty"` // the name the installer knows it by
 	Bins      []string `yaml:"bins,omitempty"`    // full paths of its commands
 	Links     []string `yaml:"links,omitempty"`   // berserk's links to them, for sudo
+	Files     []string `yaml:"files,omitempty"`   // an AppImage's menu entry and icons
 	Version   string   `yaml:"version,omitempty"`
 	Commit    string   `yaml:"commit,omitempty"` // for tools installed from git
 

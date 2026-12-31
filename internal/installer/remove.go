@@ -98,7 +98,14 @@ func removeAs(tool registry.Tool, e state.Entry, opts Options) error {
 	case "npm":
 		return npmRemove(e.Package)
 	case "go", "binary":
-		return removeFiles(e.Bins)
+		err := removeFiles(e.Bins)
+		if err != nil && !errors.Is(err, ErrNotInstalled) {
+			return err
+		}
+		if menuErr := removeMenu(e.Files); menuErr != nil {
+			return menuErr
+		}
+		return err
 	case "system":
 		return removeSystem(e.Package, opts.AssumeYes)
 	case "git":

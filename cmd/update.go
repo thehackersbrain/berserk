@@ -288,6 +288,9 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		if want(t.Installer) && installedByBerserk(t, st) && installer.NeedsRootToLink(t, recordedFor(t, st)) {
 			mayNeedRoot = append(mayNeedRoot, t)
 		}
+		if want(t.Installer) && installer.LacksMenu(t, recordedFor(t, st)) {
+			mayNeedRoot = append(mayNeedRoot, t)
+		}
 		if t.Installer == "npm" && want("npm") {
 			mayNeedRoot = append(mayNeedRoot, t)
 		}
@@ -493,7 +496,7 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 
 	wg.Wait()
 
-	// Links for sudo, for the tools that updateAll didn't see to.
+	// Links for sudo and menu entries, for the tools that updateAll didn't see to.
 	for _, t := range slices.Concat(outdated, outdatedPipx) {
 		filled[t.Name] = true
 	}
@@ -510,6 +513,16 @@ func updateAllBackends(reg *registry.Registry, opts installer.Options, only stri
 		if !slices.Equal(links, e.Links) {
 			e.Links = links
 			record(t, e, st)
+		}
+		if installer.LacksMenu(t, e) {
+			files, err := installer.AddMenu(e.Bins[0])
+			if err != nil {
+				printWarn("%s has no menu entry: %v", t.Name, err)
+			} else if len(files) > 0 {
+				e.Files = files
+				record(t, e, st)
+				printOK("%s is in the menu now", t.Name)
+			}
 		}
 	}
 	mentionSkipped(reg, want, only == "", st)
@@ -709,6 +722,12 @@ func dryRunUpdateAllBackends(reg *registry.Registry, want func(string) bool, all
 	updates, failed := findUpdates(reg, want, st)
 	for _, u := range updates {
 		fmt.Printf("[dry-run] would update %s: %s -> %s\n", u.tool.Name, u.from, u.to)
+	}
+	for _, t := range reg.Tools {
+		if want(t.Installer) && installer.LacksMenu(t, recordedFor(t, st)) &&
+			!slices.ContainsFunc(updates, func(u toolUpdate) bool { return u.tool.Name == t.Name }) {
+			fmt.Printf("[dry-run] would add %s to the menu\n", t.Name)
+		}
 	}
 	mentionSkipped(reg, want, all, st)
 	return failed
