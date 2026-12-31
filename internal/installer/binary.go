@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,10 +19,13 @@ import (
 // GitHubAPI is where releases are looked up. A variable so tests can replace it.
 var GitHubAPI = "https://api.github.com"
 
-// httpClient bounds every GitHub fetch/download. A long-running install
-// holding open a stalled HTTPS connection is a real problem under
-// `parallel: true`, where one bad release server stalls the whole batch.
-var httpClient = &http.Client{Timeout: 5 * time.Minute}
+// httpClient is for GitHub's API. Downloads have no limit in total, see download.
+var httpClient = &http.Client{Timeout: time.Minute}
+
+// downloadStall is how long a download may go without receiving anything. Under
+// `parallel: true` one bad server would otherwise hold up the whole batch. A
+// variable so tests can replace it; it has to stay a plain string for that.
+var downloadStall = "1m"
 
 type ghRelease struct {
 	Tag    string    `json:"tag_name"`
@@ -102,36 +106,16 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	}
 	tmpPath := tmp.Name()
 	// Defer Close so the FD doesn't leak on early-return error paths
-	// (NewRequest err, non-200 download). The explicit Close after
-	// io.Copy below is still needed because we have to flush before
+	// (a failed download). The explicit Close after download below is still needed because we have to flush before
 	// unpack reads the file back.
 	defer tmp.Close() //nolint:errcheck
 	defer os.Remove(tmpPath)
 
-	dlReq, err := http.NewRequest("GET", downloadURL, nil)
-	if err != nil {
-		return "", err
-	}
-	if githubToken != "" {
-		dlReq.Header.Set("Authorization", "Bearer "+githubToken)
-	}
-
-	dlResp, err := httpClient.Do(dlReq)
-	if err != nil {
+	if err := download(downloadURL, githubToken, tmp); err != nil {
 		return "", fmt.Errorf("downloading %s: %w", assetName, err)
 	}
-	defer dlResp.Body.Close()
-
-	if dlResp.StatusCode != 200 {
-		return "", fmt.Errorf("downloading %s: HTTP %d", assetName, dlResp.StatusCode)
-	}
-
-	if _, err := io.Copy(tmp, dlResp.Body); err != nil {
-		tmp.Close() //nolint:errcheck
-		return "", fmt.Errorf("writing download: %w", err)
-	}
 	// Capture the close error — ENOSPC and late flush failures only surface
-	// here, not from io.Copy (which returns once the user-space write loop
+	// here, not from download (which returns once the user-space write loop
 	// finishes). Without this, a full disk produced a truncated tmp file
 	// that unpack happily read as a valid archive header.
 	if err := tmp.Close(); err != nil {
@@ -160,6 +144,14 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	}
 	for _, bin := range bins {
 		from, to := filepath.Join(staging, bin), filepath.Join(installDir, bin)
+		if hasEnv(tool) {
+			if err := putProgram(from, programPath(tool, bin)); err != nil {
+				return "", err
+			}
+			if err := os.WriteFile(from, []byte(startScript(tool, bin)), 0o755); err != nil {
+				return "", err
+			}
+		}
 		if needsSudo {
 			err = runCmd("sudo", "install", "-D", "-m", "0755", from, to)
 		} else {
@@ -171,6 +163,54 @@ func Binary(tool registry.Tool, installDir, githubToken string) (tag string, err
 	}
 	return release.Tag, nil
 }
+
+// download writes what's at url to w. However long that takes: some AppImages are
+// 200 MB, and not every connection is fast. It only gives up when nothing arrives
+// any more.
+func download(url, token string, w io.Writer) error {
+	limit, err := time.ParseDuration(downloadStall)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	watchdog := time.AfterFunc(limit, func() {
+		cancel(fmt.Errorf("the server sent nothing for %s", limit))
+	})
+	defer watchdog.Stop()
+
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
+		return err
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	_, err = io.Copy(w, readerFunc(func(p []byte) (int, error) {
+		n, err := resp.Body.Read(p)
+		watchdog.Reset(limit)
+		return n, err
+	}))
+	if cause := context.Cause(ctx); err != nil && cause != nil {
+		return cause
+	}
+	return err
+}
+
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 
 // pickAsset scores every asset whose name fits pattern and returns the
 // best (download URL, name) pair, preferring real binaries / archives over

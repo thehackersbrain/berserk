@@ -4,6 +4,20 @@
 **Generated:** 2026-12-19 23:46:44
 **Path:** `/home/musashi/projects/berserkarch/berserk-apps/berserk`
 
+## v0.9.0
+
+AppImages from GitHub releases get a menu entry, and tools can start with variables from the catalog, both without install steps.
+
+### ✨ Features
+
+- `binary` tools can be AppImages: `asset_pattern: "*.AppImage"`. berserk installs the menu entry and icons that come inside, keeps them up to date, and removes them with the tool. New releases are found as for any other `binary` tool.
+- `env` in an entry sets variables that a `binary` tool always starts with, and `vm_env` those it needs only in a virtual machine. They work from the menu too, and one you set yourself wins. When an entry's variables change, the next update applies them without a new download.
+- AppImages that berserk 0.8 installed get their menu entry at the next update, without a new download.
+
+### 🐛 Fixes
+
+- Downloads from GitHub have no time limit any more. They used to be cut off after 5 minutes, which is too short for a 200 MB AppImage on a slow connection. A download now fails when nothing arrives for a minute.
+
 ## v0.8.0
 
 Tools can come from any release, or be compiled from the newest commit, and switch between the two.

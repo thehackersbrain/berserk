@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/pterm/pterm"
@@ -63,6 +65,18 @@ var infoCmd = &cobra.Command{
 		}
 		if t.AssetPattern != "" {
 			rows = append(rows, []string{"Asset", t.AssetPattern})
+		}
+		for _, env := range []struct {
+			title string
+			vars  map[string]string
+		}{{"Variables", t.Env}, {"In VMs", t.VMEnv}} {
+			var vars []string
+			for _, name := range slices.Sorted(maps.Keys(env.vars)) {
+				vars = append(vars, name+"="+env.vars[name])
+			}
+			if len(vars) > 0 {
+				rows = append(rows, []string{env.title, strings.Join(vars, "\n")})
+			}
 		}
 		if t.PythonVersion != "" {
 			rows = append(rows, []string{"Python", t.PythonVersion})
