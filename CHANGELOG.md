@@ -6,11 +6,12 @@
 
 ## v0.9.0
 
-AppImages from GitHub releases get a menu entry, without install steps.
+AppImages from GitHub releases get a menu entry, and tools can start with variables from the catalog, both without install steps.
 
 ### ✨ Features
 
 - `binary` tools can be AppImages: `asset_pattern: "*.AppImage"`. berserk installs the menu entry and icons that come inside, keeps them up to date, and removes them with the tool. New releases are found as for any other `binary` tool.
+- `env` in an entry sets variables that a `binary` tool always starts with, and `vm_env` those it needs only in a virtual machine. They work from the menu too, and one you set yourself wins. When an entry's variables change, the next update applies them without a new download.
 - AppImages that berserk 0.8 installed get their menu entry at the next update, without a new download.
 
 ### 🐛 Fixes
